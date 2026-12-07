@@ -299,7 +299,12 @@ pub async fn handle_card_action(
             let feedbacks = yqwork_client
                 .get_feedback_list(*status, *page, *page_size)
                 .await?;
-            println!("查询反馈耗时：{:?}", started.elapsed());
+            tracing::debug!(
+                status = *status,
+                page = *page,
+                elapsed_ms = started.elapsed().as_millis() as u64,
+                "反馈列表查询完成"
+            );
 
             let card = feedback_list_card(&feedbacks, *status, *page, *page_size)?;
 
@@ -308,7 +313,11 @@ pub async fn handle_card_action(
             feishu_client
                 .update_card(&incoming_action.message_id, &card)
                 .await?;
-            println!("更新卡片耗时：{:?}", update_started.elapsed());
+            tracing::debug!(
+                message_id = %incoming_action.message_id,
+                elapsed_ms = update_started.elapsed().as_millis() as u64,
+                "反馈列表卡片更新完成"
+            );
         }
 
         CardAction::FeedbackDetail { feedback_id } => {

@@ -1,6 +1,6 @@
 use feishu_ws::{Event, Handler};
 
-use crate::{config, feishu::message::MessageContent};
+use crate::feishu::message::MessageContent;
 
 // 事件处理器
 struct EventPrinter {
@@ -26,24 +26,25 @@ impl Handler for EventPrinter {
                 if incoming_action.chat_id != self.target_chat_id {
                     return;
                 }
-                println!(
-                    "message_id: {0}, chat_id: {1}, sender_open_id: {2}, action: {3:?}",
-                    incoming_action.message_id,
-                    incoming_action.chat_id,
-                    incoming_action.sender_open_id,
-                    incoming_action.action
+                tracing::debug!(
+                    event_id = %incoming_action.event_id,
+                    message_id = %incoming_action.message_id,
+                    chat_id = %incoming_action.chat_id,
+                    sender_open_id = %incoming_action.sender_open_id,
+                    action = ?incoming_action.action,
+                    "收到卡片交互"
                 );
                 if let Err(error) = self
                     .message_tx
                     .try_send(IncomingEvent::CardAction(incoming_action))
                 {
-                    eprintln!("动作转交指令处理失败: {error}");
+                    tracing::warn!(error = %error, "卡片交互转交失败，事件已丢弃");
                 }
                 return;
             }
             Ok(None) => {}
             Err(error) => {
-                eprintln!("出现错误: {:?}", error);
+                tracing::warn!(error = %format_args!("{error:#}"), "解析卡片交互失败");
                 return;
             }
         }
@@ -54,31 +55,36 @@ impl Handler for EventPrinter {
                 if incoming_message.chat_id != self.target_chat_id {
                     return;
                 }
-                println!(
-                    "message_id: {0}, chat_id: {1}, sender_open_id: {2}, text: {3}, parent_message_id: {4:?}",
-                    incoming_message.message_id,
-                    incoming_message.chat_id,
-                    incoming_message.sender_open_id,
-                    incoming_message.text,
-                    incoming_message.parent_message_id,
+                tracing::debug!(
+                    message_id = %incoming_message.message_id,
+                    chat_id = %incoming_message.chat_id,
+                    sender_open_id = %incoming_message.sender_open_id,
+                    parent_message_id = ?incoming_message.parent_message_id,
+                    "收到文字消息"
                 );
                 // 转交消息，通道满或关闭时丢弃并记录错误
                 if let Err(error) = self
                     .message_tx
                     .try_send(IncomingEvent::Message(incoming_message))
                 {
-                    eprintln!("消息转交指令处理失败： {error}");
+                    tracing::warn!(error = %error, "文字消息转交失败，事件已丢弃");
                 }
             }
             Ok(None) => {}
             Err(error) => {
-                eprintln!("出现错误: {:?}", error);
+                tracing::warn!(error = %format_args!("{error:#}"), "解析文字消息失败");
             }
         }
     }
 
     fn on_state(&self, state: feishu_ws::State) {
-        println!("{:?}", state);
+        match state {
+            feishu_ws::State::Connecting => tracing::info!("正在连接飞书"),
+            feishu_ws::State::Connected => tracing::info!("飞书长连接已建立"),
+            feishu_ws::State::Disconnected(reason) => {
+                tracing::warn!(reason = %reason, "飞书长连接未连接");
+            }
+        }
     }
 }
 
@@ -296,11 +302,8 @@ pub(crate) async fn process_events(
     let registry = crate::command::build_registry()?;
 
     // 每小时清理过期事件(每一小时触发一次清理)
-    let mut cleanup_timer = tokio::time::interval(
-        std::time::Duration::from_secs(60 * 60),
-    );
+    let mut cleanup_timer = tokio::time::interval(std::time::Duration::from_secs(60 * 60));
     cleanup_timer.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
-
 
     loop {
         tokio::select! {
@@ -316,10 +319,12 @@ pub(crate) async fn process_events(
                 let cutoff = chrono::Utc::now().timestamp() - 7 * 24 * 60 * 60;
                 match storage.delete_received_events_before(cutoff).await {
                     Ok(count) => {
-                        println!("清理了{count}条过期事件");
+                        if count > 0 {
+                            tracing::info!(count, "已清理过期事件");
+                        }
                     },
                     Err(error) => {
-                        eprintln!("过期事件清理失败，{error}");
+                        tracing::warn!(error = %format_args!("{error:#}"), "清理过期事件失败");
                     }
                 }
             }
@@ -331,7 +336,7 @@ pub(crate) async fn process_events(
                             // 跳过重复消息
                             let event_key = format!("message: {}", incoming_message.message_id);
                             if !storage.claim_event(&event_key).await? {
-                                println!("跳过重复消息: {event_key}");
+                                tracing::debug!(event_key = %event_key, "跳过重复消息");
                                 continue;
                             }
 
@@ -348,6 +353,13 @@ pub(crate) async fn process_events(
                                     &incoming_message.message_id,
                                     &command.name, &error
                                 ).await;
+                            } else {
+                                tracing::info!(
+                                    command = %command.name,
+                                    message_id = %incoming_message.message_id,
+                                    chat_id = %incoming_message.chat_id,
+                                    "指令处理完成"
+                                );
                             }
                         }
                     },
@@ -355,7 +367,7 @@ pub(crate) async fn process_events(
                         // 跳过重复消息
                         let event_key = format!("card:{}", incoming_action.event_id);
                         if !storage.claim_event(&event_key).await? {
-                            println!("跳过重复卡片事件: {event_key}");
+                            tracing::debug!(event_key = %event_key, "跳过重复卡片事件");
                             continue;
                         }
 
@@ -371,6 +383,13 @@ pub(crate) async fn process_events(
                                 incoming_action.action.name(),
                                 &error
                             ).await;
+                        } else {
+                            tracing::info!(
+                                operation = incoming_action.action.name(),
+                                event_id = %incoming_action.event_id,
+                                message_id = %incoming_action.message_id,
+                                "卡片操作完成"
+                            );
                         }
                     },
                     None => {
@@ -389,7 +408,12 @@ async fn report_operation_error(
     operation: &str,
     error: &anyhow::Error,
 ) {
-    eprintln!("{operation}失败：{error:#}");
+    tracing::error!(
+        operation,
+        message_id,
+        error = %format_args!("{error:#}"),
+        "操作失败"
+    );
     let error_message_content = MessageContent::Text {
         text: format!("执行{operation}时发生错误，请查看日志了解详情"),
     };
@@ -398,6 +422,11 @@ async fn report_operation_error(
         .reply_message(message_id, &error_message_content)
         .await
     {
-        eprintln!("错误提示发送失败: {notice_error}");
+        tracing::warn!(
+            operation,
+            message_id,
+            error = %format_args!("{notice_error:#}"),
+            "错误提示发送失败"
+        );
     }
 }

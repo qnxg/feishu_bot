@@ -58,7 +58,7 @@ pub async fn consume(
             biased;
 
             _ = shutdown.cancelled() => {
-                println!("收到停止信号");
+                tracing::debug!("队列消费收到停止信号");
                 return Ok(ConsumeExit::Stopped);
             }
 
@@ -72,7 +72,7 @@ pub async fn consume(
                             }
                             Err(error) => {
                                 if is_reconnectable_consumer_error(&error) {
-                                    println!("消费流错误");
+                                    tracing::warn!(error = %error, "RabbitMQ消费流异常，准备重连");
                                     return Ok(ConsumeExit::Reconnect);
                                 }
                                 else {
@@ -95,7 +95,7 @@ pub async fn consume(
                             .await {
                                 // 若ack错误检查是否为值得重试的错误
                                 if is_reconnectable_consumer_error(&error) {
-                                    println!("确认消息时，发生连接错误");
+                                    tracing::warn!(error = %error, "RabbitMQ消息确认失败，准备重连");
                                     return Ok(ConsumeExit::Reconnect);
                                 }
                                 else {
@@ -103,9 +103,14 @@ pub async fn consume(
                                 }
                             };
 
+                            tracing::info!(
+                                message_id = %receipt.message_id,
+                                feedback_id = ?feedback_id,
+                                "队列消息转发完成"
+                            )
                     },
                     None => {
-                        println!("消费流意外退出");
+                        tracing::warn!("RabbitMQ消费流结束，准备重连");
                         return Ok(ConsumeExit::Reconnect);
                     }
                 }
@@ -123,7 +128,7 @@ pub async fn connect_with_retry(
         let connect_result = tokio::select! {
             biased;
             _ = shutdown.cancelled() => {
-                println!("收到停止信号");
+                tracing::debug!("RabbitMQ连接被取消");
                 return Ok(None);
             }
 
@@ -135,14 +140,17 @@ pub async fn connect_with_retry(
         // 检查连接情况
         match connect_result {
             Ok(pair) => {
-                println!("连接成功");
+                tracing::info!("RabbitMQ连接成功");
                 return Ok(Some(pair));
             }
             Err(error) => {
                 if is_retryable_connection_error(&error) {
-                    println!("连接错误，三秒后尝试重连"); // 这里有点难懂，是判断可以继续连接后，继续往下走↓
+                    tracing::warn!(
+                        error = %error,
+                        retry_sec = 3,
+                        "RabbitMQ连接失败，等待重试"
+                    ); // 这里有点难懂，是判断可以继续连接后，继续往下走↓
                 } else {
-                    println!("致命错误，无法重连");
                     return Err(error.into()); // 得到无法重连的错误后直接返回，不继续执行下方的内容
                 }
             }
@@ -159,7 +167,7 @@ pub async fn connect_with_retry(
             _ = tokio::time::sleep(
                 std::time::Duration::from_secs(3)
             ) => {
-                println!("三秒等待结束");
+                tracing::debug!("RabbitMQ重连等待结束");
             }
         }
     }

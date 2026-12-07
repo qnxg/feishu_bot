@@ -2,6 +2,7 @@ mod app;
 mod command;
 mod config;
 mod feishu;
+mod logging;
 mod queue;
 mod storage;
 mod yqwork;
@@ -12,9 +13,11 @@ use tokio_util::sync::CancellationToken;
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
+    // 初始化日志
+    logging::init();
     // 加载各项配置
     let config = Config::load(Path::new("config.toml"))?;
-    println!("配置加载成功");
+    tracing::info!("配置加载成功");
 
     // 创建停止开关
     let shutdown = CancellationToken::new();
@@ -35,7 +38,7 @@ async fn main() -> anyhow::Result<()> {
     let result = tokio::select! {
         relay_result = &mut relay => {
             if let Err(error) = &relay_result {
-                eprintln!("RabbitMQ转发异常: {error}");
+                tracing::error!(error = %format_args!("{error:#}"), "RabbitMQ转发异常");
                 let notice_result = tokio::time::timeout(
                     std::time::Duration::from_secs(5),
                     notify_failure(&config, "RabbitMQ转发"),
@@ -43,10 +46,10 @@ async fn main() -> anyhow::Result<()> {
 
                 match notice_result {
                     Ok(Err(error)) => {
-                        eprintln!("故障通知发送失败: {error}");
+                        tracing::warn!(error = %format_args!("{error:#}"), "故障通知发送失败");
                     }
                     Err(error) => {
-                        eprintln!("故障通知发送超时: {error}");
+                        tracing::warn!(error = %error, "故障通知发送超时");
                     }
                     _ => {}
                 }
@@ -61,18 +64,18 @@ async fn main() -> anyhow::Result<()> {
         }
         events_result = &mut events => {
             if let Err(error) = &events_result {
-                eprintln!("飞书指令监听异常: {error}");
+                tracing::error!(error = %format_args!("{error:#}"), "飞书事件监听异常");
                 let notice_result = tokio::time::timeout(
                     std::time::Duration::from_secs(5),
-                    notify_failure(&config, "飞书指令监听"),
+                    notify_failure(&config, "飞书事件监听"),
                 ).await;
 
                 match notice_result {
                     Ok(Err(error)) => {
-                        eprintln!("故障通知发送失败: {error}");
+                        tracing::warn!(error = %format_args!("{error:#}"), "故障通知发送失败");
                     }
                     Err(error) => {
-                        eprintln!("故障通知发送超时: {error}");
+                        tracing::warn!(error = %error, "故障通知发送超时");
                     }
                     _ => {}
                 }
@@ -86,6 +89,7 @@ async fn main() -> anyhow::Result<()> {
             Ok(())
         }
         signal_result = tokio::signal::ctrl_c() => {
+            tracing::info!("收到停止信号，等待程序结束");
             shutdown.cancel();
             // 等待业务正常停止
             let (relay_result, events_result) = tokio::join!(relay, events);
@@ -93,6 +97,8 @@ async fn main() -> anyhow::Result<()> {
             signal_result?;
             relay_result?;
             events_result?;
+
+            tracing::info!("机器人正常停止");
             Ok(())
         }
     };

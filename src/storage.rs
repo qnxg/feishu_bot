@@ -273,12 +273,11 @@ mod tests {
         .await?;
 
         assert_eq!(storage.delete_received_events_before(200).await?, 1);
-        
+
         assert!(storage.claim_event("message:old").await?);
         assert!(!storage.claim_event("message:boundary").await?);
         assert!(!storage.claim_event("message:new").await?);
 
         Ok(())
     }
-
 }

@@ -43,7 +43,7 @@ impl FeishuClient {
     // 刷新凭据缓存
     async fn refresh_access_token(&mut self) -> anyhow::Result<()> {
         // 发送请求并取得响应
-        println!("正在获取新凭证");
+        tracing::debug!("正在获取新凭证");
         let mut refresh_at = std::time::Instant::now();
         let token_response = fetch_access_token(&self.http, &self.config).await?;
 
@@ -67,7 +67,7 @@ impl FeishuClient {
     async fn get_access_token(&mut self) -> anyhow::Result<String> {
         match self.cached_access_token() {
             Some(token) => {
-                println!("凭证缓存命中");
+                tracing::debug!("凭证缓存命中");
                 Ok(token.to_string())
             }
             None => {
