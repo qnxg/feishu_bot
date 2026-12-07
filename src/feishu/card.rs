@@ -281,6 +281,33 @@ pub fn feedback_detail_card(
     Ok(card)
 }
 
+// 核对当下有效页码
+pub async fn load_feedback_list_card(
+    yqwork_client: &crate::yqwork::client::YqworkClient,
+    status: u32,
+    page: u32,
+    page_size: u32,
+) -> anyhow::Result<serde_json::Value> {
+    let mut current_page = page.max(1);
+    
+    loop {
+        let feedbacks = yqwork_client
+            .get_feedback_list(status, current_page, page_size)
+            .await?;
+
+        // 计算有效页码
+        let total_pages = feedbacks.count.div_ceil(page_size).max(1);
+        let valid_page = current_page.min(total_pages);
+
+        if valid_page == current_page {
+            return feedback_list_card(&feedbacks, status, current_page, page_size);
+        }
+        else {
+            current_page = valid_page;
+        }
+    }
+}
+
 // 解析各个卡片行为
 pub async fn handle_card_action(
     incoming_action: &IncomingCardAction,
@@ -296,17 +323,19 @@ pub async fn handle_card_action(
         } => {
             // 记录反馈查询耗时
             let started = std::time::Instant::now();
-            let feedbacks = yqwork_client
-                .get_feedback_list(*status, *page, *page_size)
-                .await?;
+            let card = load_feedback_list_card(
+                yqwork_client,
+                *status,
+                *page,
+                *page_size,
+            )
+            .await?;
             tracing::debug!(
                 status = *status,
                 page = *page,
                 elapsed_ms = started.elapsed().as_millis() as u64,
-                "反馈列表查询完成"
+                "反馈列表卡片更新完成"
             );
-
-            let card = feedback_list_card(&feedbacks, *status, *page, *page_size)?;
 
             // 记录卡片更新耗时
             let update_started = std::time::Instant::now();
@@ -358,3 +387,4 @@ pub async fn handle_card_action(
     }
     Ok(())
 }
+

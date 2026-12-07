@@ -301,11 +301,13 @@ impl CommandHandler for FeedbackListCommand {
         let page = 1;
         let page_size = 5;
 
-        let feedbacks = ctx
-            .yqwork_client
-            .get_feedback_list(status, page, page_size)
-            .await?;
-        let card = crate::feishu::card::feedback_list_card(&feedbacks, status, page, page_size)?;
+        let card = crate::feishu::card::load_feedback_list_card(
+            ctx.yqwork_client,
+            status,
+            page,
+            page_size,
+        )
+        .await?;
 
         Ok(vec![MessageContent::Card(card)])
     }
