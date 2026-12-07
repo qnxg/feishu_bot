@@ -332,7 +332,7 @@ pub async fn handle_card_action(
             .await?;
             tracing::debug!(
                 status = *status,
-                page = *page,
+                requests_page = *page,
                 elapsed_ms = started.elapsed().as_millis() as u64,
                 "反馈列表卡片更新完成"
             );
@@ -345,7 +345,7 @@ pub async fn handle_card_action(
             tracing::debug!(
                 message_id = %incoming_action.message_id,
                 elapsed_ms = update_started.elapsed().as_millis() as u64,
-                "反馈列表卡片更新完成"
+                "反馈列表卡片加载完成"
             );
         }
 
