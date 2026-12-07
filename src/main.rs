@@ -14,7 +14,7 @@ use tokio_util::sync::CancellationToken;
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
     // 初始化日志
-    logging::init();
+    let _log_guard = logging::init()?;
     // 加载各项配置
     let config = Config::load(Path::new("config.toml"))?;
     tracing::info!("配置加载成功");
