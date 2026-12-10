@@ -1,0 +1,20 @@
+[package]
+name = "bot-core"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+anyhow = "1.0.104"
+reqwest = { version = "0.13.5", features = ["json", "multipart"] }
+tracing = "0.1.44"
+async-trait = "0.1.92"
+feishu-ws = "0.1.0"
+sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "sqlite"] }
+chrono = "0.4"
+tokio-util = { version = "0.7.20", features = ["rt"] }
+tokio = { version = "1.54.1", features = ["rt", "macros", "time", "sync"] }
+
+[dev-dependencies]
+tokio = { version = "1.54.1", features = ["test-util"] }

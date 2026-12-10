@@ -19,3 +19,13 @@ jwt_secret = ""
 
 [database]
 path = "feishu_bot.db"
+
+#下面为插件开关
+[plugins.basic]
+enabled = true
+
+[plugins.feedback_manager]
+enabled = true
+
+[plugins.rabbitmq_forwarder]
+enabled = true

@@ -1,0 +1,13 @@
+[package]
+name = "bot-rabbitmq"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+anyhow = "1.0.104"
+lapin = { version = "4", features = ["tokio"] }
+tokio = { version = "1.54.1", features = ["rt", "macros", "time"] }
+tokio-util = { version = "0.7.20", features = ["rt"] }
+tracing = "0.1.44"
+async-trait = "0.1.92"
+futures-util = "0.3.34"

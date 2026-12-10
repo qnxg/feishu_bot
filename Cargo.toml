@@ -5,15 +5,7 @@ edition = "2024"
 
 [dependencies]
 anyhow = "1.0.104"
-async-trait = "0.1.92"
-chrono = { version = "0.4", features = ["serde"] }
-feishu-ws = "0.1.0"
-futures-util = "0.3.34"
-jsonwebtoken = "9"
-lapin = { version = "4", features = ["tokio"] }
-reqwest = { version = "0.13.5", features = ["json", "multipart", "query"] }
 serde = { version = "1.0.229", features = ["derive"] }
-serde_json = "1.0.154"
 sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "sqlite"] }
 tokio = { version = "1.54.1", features = ["macros", "rt-multi-thread", "signal", "time"] }
 tokio-util = { version = "0.7.20", features = ["rt"] }
@@ -21,3 +13,18 @@ toml = "1.2.2"
 tracing = "0.1.44"
 tracing-appender = "0.2.5"
 tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
+bot-core = { path = "crates/bot-core" }
+bot-feedback-common = { path = "shared/feedback" }
+bot-plugin-rabbitmq-forwarder = { path = "plugins/rabbitmq-forwarder" }
+bot-plugin-feedback-manager = { path = "plugins/feedback-manager" }
+bot-plugin-basic = { path = "plugins/basic" }
+
+[workspace]
+members = [
+    "crates/bot-core",
+    "crates/bot-rabbitmq",
+    "shared/feedback",
+    "plugins/basic",
+    "plugins/feedback-manager",
+    "plugins/rabbitmq-forwarder",
+]

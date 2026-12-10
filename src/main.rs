@@ -1,15 +1,19 @@
-mod app;
-mod command;
 mod config;
-mod feishu;
 mod logging;
-mod queue;
-mod storage;
-mod yqwork;
+mod plugins;
+
+use std::path::Path;
+use std::time::Duration;
+
+use bot_core::{
+    database,
+    event_storage::EventStorage,
+    feishu::{client::FeishuClient, task::FeishuEventTask},
+    task,
+};
+use tokio_util::sync::CancellationToken;
 
 use config::Config;
-use std::path::Path;
-use tokio_util::sync::CancellationToken;
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
@@ -22,93 +26,77 @@ async fn main() -> anyhow::Result<()> {
     // 创建停止开关
     let shutdown = CancellationToken::new();
 
-    // 运行业务函数
-    let relay = app::run(&config, &shutdown);
-    let events = feishu::event::listen(
-        &config.feishu,
-        &config.yqwork,
-        &shutdown,
-        &config.bot,
-        &config.database,
+    // 准备共享数据库、事件存储和已启用插件
+    let pool = database::open_database(&config.database.path).await?;
+    let event_storage = EventStorage::new(pool.clone()).await?;
+    let (command_registry, card_registry, mut task_registry) =
+        plugins::build_registry(&config, &pool).await?;
+
+    // 飞书事件任务由宿主直接注册，接管已完成注册的指令和卡片注册表
+    let event_task = FeishuEventTask::new(
+        config.feishu.clone(),
+        config.bot.target_chat_id.clone(),
+        event_storage,
+        command_registry,
+        card_registry,
     );
+    task_registry.register(Box::new(event_task))?;
 
-    tokio::pin!(relay);
-    tokio::pin!(events);
+    // 统一启动框架任务和插件任务
+    let mut tasks = task::start_tasks(task_registry, &shutdown);
 
-    let result = tokio::select! {
-        relay_result = &mut relay => {
-            if let Err(error) = &relay_result {
-                tracing::error!(error = %format_args!("{error:#}"), "RabbitMQ转发异常");
-                let notice_result = tokio::time::timeout(
-                    std::time::Duration::from_secs(5),
-                    notify_failure(&config, "RabbitMQ转发"),
-                ).await;
-
-                match notice_result {
-                    Ok(Err(error)) => {
-                        tracing::warn!(error = %format_args!("{error:#}"), "故障通知发送失败");
-                    }
-                    Err(error) => {
-                        tracing::warn!(error = %error, "故障通知发送超时");
-                    }
-                    _ => {}
-                }
-            }
-
-            shutdown.cancel();
-            let events_result = events.await;
-
-            relay_result?;
-            events_result?;
-            Ok(())
-        }
-        events_result = &mut events => {
-            if let Err(error) = &events_result {
-                tracing::error!(error = %format_args!("{error:#}"), "飞书事件监听异常");
-                let notice_result = tokio::time::timeout(
-                    std::time::Duration::from_secs(5),
-                    notify_failure(&config, "飞书事件监听"),
-                ).await;
-
-                match notice_result {
-                    Ok(Err(error)) => {
-                        tracing::warn!(error = %format_args!("{error:#}"), "故障通知发送失败");
-                    }
-                    Err(error) => {
-                        tracing::warn!(error = %error, "故障通知发送超时");
-                    }
-                    _ => {}
-                }
-            }
-
-            shutdown.cancel();
-            let relay_result = relay.await;
-
-            events_result?;
-            relay_result?;
-            Ok(())
+    // 等待停机信号或任一后台任务意外退出
+    let (run_result, service_name) = tokio::select! {
+        result = task::wait_for_task_exit(&mut tasks, &shutdown) => {
+            (result, "后台任务")
         }
         signal_result = tokio::signal::ctrl_c() => {
             tracing::info!("收到停止信号，等待程序结束");
-            shutdown.cancel();
-            // 等待业务正常停止
-            let (relay_result, events_result) = tokio::join!(relay, events);
-
-            signal_result?;
-            relay_result?;
-            events_result?;
-
-            tracing::info!("机器人正常停止");
-            Ok(())
+            (signal_result.map_err(anyhow::Error::from), "停机信号")
         }
     };
 
-    result
+    shutdown.cancel();
+
+    // 故障通知与收尾并行，避免通知阻碍任务管理器的停机期限
+    let notice = async {
+        if let Err(error) = &run_result {
+            tracing::error!(error = %format_args!("{error:#}"), service = service_name, "运行异常");
+            match tokio::time::timeout(
+                Duration::from_secs(5),
+                notify_failure(&config, service_name),
+            )
+            .await
+            {
+                Ok(Err(error)) => {
+                    tracing::warn!(error = %format_args!("{error:#}"), "故障通知发送失败");
+                }
+                Err(error) => {
+                    tracing::warn!(error = %error, "故障通知发送超时");
+                }
+                _ => {}
+            }
+        }
+    };
+    let (cleanup_result, ()) = tokio::join!(
+        task::stop_tasks(&mut tasks, &shutdown, Duration::from_secs(10)),
+        notice,
+    );
+
+    if let Err(error) = &cleanup_result {
+        tracing::warn!(error = %error, "后台任务收尾时出现错误");
+    }
+
+    run_result?;
+    cleanup_result?;
+
+    tracing::info!("机器人正常停止");
+    Ok(())
 }
 
 async fn notify_failure(config: &Config, service_name: &str) -> anyhow::Result<()> {
     // 创建客户端并发送故障通知
-    let mut feishu_client_temp = crate::feishu::client::FeishuClient::new(config.feishu.clone())?;
+    let mut feishu_client_temp = FeishuClient::new(config.feishu.clone())?;
     let notice = format!("{service_name}异常结束，机器人即将下线，请检查运行日志");
 
     feishu_client_temp

@@ -1,0 +1,15 @@
+[package]
+name = "bot-plugin-rabbitmq-forwarder"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+anyhow = "1.0.104"
+async-trait = "0.1.92"
+bot-core = { path = "../../crates/bot-core" }
+bot-rabbitmq = { path = "../../crates/bot-rabbitmq" }
+bot-feedback-common = { path = "../../shared/feedback" }
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+tokio-util = { version = "0.7.20", features = ["rt"] }
+tracing = "0.1.44"
