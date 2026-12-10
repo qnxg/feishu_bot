@@ -25,6 +25,7 @@ jobs:
           toolchain: stable
           components: rustfmt
           cache-all-crates: "true"
+          rustflags: ""
 
       - name: Check formatting
         run: cargo fmt --all -- --check
