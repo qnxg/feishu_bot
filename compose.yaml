@@ -1,0 +1,34 @@
+name: feishu-bot
+
+services:
+  bot:
+    image: jpccr.ccs.tencentyun.com/qnxg/feishu_bot:sha-429ecaa19bd39c64fcec6d971c49464c0168dfa7
+    restart: unless-stopped
+    stop_signal: SIGINT
+    stop_grace_period: 30s
+
+    volumes:
+      - type: bind
+        source: ./config.toml
+        target: /app/config.toml
+        read_only: true
+        bind:
+          create_host_path: false
+
+      - type: bind
+        source: ./data
+        target: /app/data
+        bind:
+          create_host_path: false
+
+      - type: bind
+        source: ./logs
+        target: /app/logs
+        bind:
+          create_host_path: false
+
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
