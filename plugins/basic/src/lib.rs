@@ -13,9 +13,12 @@ pub struct PingCommand;
 pub struct HelpCommand;
 
 // 指令增加时在这里注册
-pub fn register_commands(registry: &mut CommandRegistry) -> anyhow::Result<()> {
-    registry.register(Box::new(PingCommand))?;
-    registry.register(Box::new(HelpCommand))?;
+pub fn register_commands(
+    registry: &mut CommandRegistry,
+    plugin_id: &'static str,
+) -> anyhow::Result<()> {
+    registry.register(plugin_id, Box::new(PingCommand))?;
+    registry.register(plugin_id, Box::new(HelpCommand))?;
 
     Ok(())
 }
@@ -30,7 +33,7 @@ impl Plugin for BasicPlugin {
         &self,
         registrar: &mut PluginRegistrar<'_>,
     ) -> anyhow::Result<()> {
-        register_commands(registrar.commands)?;
+        register_commands(registrar.commands, self.id())?;
         Ok(())
     }
 }
@@ -72,7 +75,9 @@ impl CommandHandler for HelpCommand {
     }
 
     async fn handle(&self, ctx: &mut CommandContext<'_>, _args: &str) -> anyhow::Result<()> {
-        let text = ctx.registry.help_text();
+        let text = ctx
+            .registry
+            .help_text(&ctx.message.chat_id, ctx.access_policy);
         let card = card::text_card("帮助", &text)?;
         let message_content = MessageContent::Card(card);
 

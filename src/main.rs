@@ -6,6 +6,7 @@ use std::path::Path;
 use std::time::Duration;
 
 use bot_core::{
+    admin_storage::AdminStorage,
     database,
     event_storage::EventStorage,
     feishu::{client::FeishuClient, task::FeishuEventTask},
@@ -31,14 +32,19 @@ async fn main() -> anyhow::Result<()> {
     let event_storage = EventStorage::new(pool.clone()).await?;
     let (command_registry, card_registry, mut task_registry) =
         plugins::build_registry(&config, &pool).await?;
+    let admin_storage = AdminStorage::new(pool.clone()).await?;
+
+    // 创建各群的插件权限政策
+    let access_policy = config.build_access_policy();
 
     // 飞书事件任务由宿主直接注册，接管已完成注册的指令和卡片注册表
     let event_task = FeishuEventTask::new(
         config.feishu.clone(),
-        config.bot.target_chat_id.clone(),
         event_storage,
         command_registry,
         card_registry,
+        access_policy,
+        admin_storage,
     );
     task_registry.register(Box::new(event_task))?;
 

@@ -1,6 +1,9 @@
-use serde::Deserialize;
+use std::collections::HashMap;
 use std::path::Path;
 
+use serde::Deserialize;
+
+use bot_core::access::ChatAccessPolicy;
 pub use bot_core::config::FeishuConfig;
 pub use bot_plugin_feedback_manager::config::YqworkConfig;
 pub use bot_plugin_rabbitmq_forwarder::config::RabbitMqConfig;
@@ -30,58 +33,27 @@ pub struct PluginsConfig {
     pub rabbitmq_forwarder: PluginToggle,
 }
 
-#[cfg(test)]
-mod tests {
-    use super::{Config, PluginsConfig};
+// 按群配置允许使用的插件
+#[derive(Deserialize)]
+pub struct AccessConfig {
+    // 群 ID 到该群插件配置的映射
+    #[serde(default)]
+    pub chats: HashMap<String, ChatAccessConfig>,
+}
 
-    #[test]
-    fn feedback_manager_toggle_accepts_new_and_legacy_names() -> anyhow::Result<()> {
-        for name in ["feedback_manager", "feedback"] {
-            let config: PluginsConfig = toml::from_str(&format!("[{name}]\nenabled = false\n"))?;
-            assert!(!config.feedback_manager.enabled);
-            assert!(config.basic.enabled);
-        }
-        Ok(())
-    }
+#[derive(Deserialize)]
+pub struct ChatAccessConfig {
+    pub plugins: Vec<String>,
+}
 
-    #[test]
-    fn feedback_manager_toggle_rejects_duplicate_aliases() {
-        let result = toml::from_str::<PluginsConfig>(
-            "[feedback_manager]\nenabled = true\n[feedback]\nenabled = false\n",
-        );
-        assert!(result.is_err());
-    }
+#[derive(Deserialize)]
+pub struct BotConfig {
+    pub target_chat_id: String,
+}
 
-    #[test]
-    fn rabbitmq_config_required_only_when_forwarding_enabled() -> anyhow::Result<()> {
-        let base = r#"
-[feishu]
-app_id = "test"
-app_secret = "test"
-[bot]
-target_chat_id = "test-chat"
-admin_open_ids = []
-[database]
-path = ":memory:"
-[plugins.feedback_manager]
-enabled = false
-"#;
-        let config: Config = toml::from_str(base)?;
-        assert!(config.plugins.rabbitmq_forwarder.enabled);
-        assert!(config.validate().is_err());
-
-        let disabled: Config = toml::from_str(&format!(
-            "{base}\n[plugins.rabbitmq_forwarder]\nenabled = false\n"
-        ))?;
-        assert!(disabled.rabbitmq.is_none());
-        disabled.validate()?;
-
-        let configured: Config = toml::from_str(&format!(
-            "{base}\n[rabbitmq]\nurl = \"amqp://example.invalid\"\nqueue = \"test\"\n"
-        ))?;
-        configured.validate()?;
-        Ok(())
-    }
+#[derive(Deserialize)]
+pub struct DatabaseConfig {
+    pub path: String,
 }
 
 #[derive(Deserialize)]
@@ -91,20 +63,10 @@ pub struct Config {
     pub bot: BotConfig,
     pub yqwork: Option<YqworkConfig>,
     pub database: DatabaseConfig,
+    pub access: AccessConfig,
 
     #[serde(default)]
     pub plugins: PluginsConfig,
-}
-
-#[derive(Deserialize)]
-pub struct BotConfig {
-    pub target_chat_id: String,
-    pub admin_open_ids: Vec<String>,
-}
-
-#[derive(Deserialize)]
-pub struct DatabaseConfig {
-    pub path: String,
 }
 
 impl Config {
@@ -164,6 +126,128 @@ impl Config {
             anyhow::bail!("database.path 不能为空")
         }
 
+        for (chat_id, chat) in &self.access.chats {
+            if chat_id.trim().is_empty() {
+                anyhow::bail!("access.chats的群ID不能为空");
+            }
+
+            for plugin_id in &chat.plugins {
+                if plugin_id.trim().is_empty() {
+                    anyhow::bail!("群{chat_id}的插件名称不能为空");
+                }
+            }
+        }
+
+        Ok(())
+    }
+
+    // 将宿主配置转换为核心持有的群访问策略
+    pub fn build_access_policy(&self) -> ChatAccessPolicy {
+        let mut chats = HashMap::new();
+
+        for (chat_id, chat) in &self.access.chats {
+            chats.insert(chat_id.clone(), chat.plugins.clone());
+        }
+
+        ChatAccessPolicy::new(chats)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Config, PluginsConfig};
+
+    // 仅用于内存中的配置解析，不加载文件或连接服务
+    const ACCESS_TEST_BASE: &str = r#"
+[feishu]
+app_id = "test"
+app_secret = "test"
+[bot]
+target_chat_id = "legacy-chat"
+[database]
+path = ":memory:"
+[plugins.feedback_manager]
+enabled = false
+[plugins.rabbitmq_forwarder]
+enabled = false
+"#;
+
+    #[test]
+    fn access_is_required_and_explicit_empty_access_denies_all() -> anyhow::Result<()> {
+        let error = toml::from_str::<Config>(ACCESS_TEST_BASE)
+            .err()
+            .expect("缺少 access 应报错");
+        assert!(error.to_string().contains("access"));
+
+        let config: Config = toml::from_str(&format!("{ACCESS_TEST_BASE}\n[access]\n"))?;
+        config.validate()?;
+        let policy = config.build_access_policy();
+        assert!(!policy.allows_plugin("legacy-chat", "basic"));
+        assert!(!policy.allows_plugin("unknown-chat", "basic"));
+        Ok(())
+    }
+
+    #[test]
+    fn access_policy_uses_only_explicit_chat_whitelists() -> anyhow::Result<()> {
+        let config: Config = toml::from_str(&format!(
+            "{ACCESS_TEST_BASE}\n[access.chats.chat_a]\nplugins = [\"basic\"]\n\
+             [access.chats.chat_b]\nplugins = []\n"
+        ))?;
+        config.validate()?;
+        let policy = config.build_access_policy();
+        assert!(policy.allows_plugin("chat_a", "basic"));
+        assert!(!policy.allows_plugin("chat_a", "feedback_manager"));
+        assert!(!policy.allows_plugin("chat_b", "basic"));
+        assert!(!policy.allows_plugin("legacy-chat", "basic"));
+        Ok(())
+    }
+
+    #[test]
+    fn feedback_manager_toggle_accepts_new_and_legacy_names() -> anyhow::Result<()> {
+        for name in ["feedback_manager", "feedback"] {
+            let config: PluginsConfig = toml::from_str(&format!("[{name}]\nenabled = false\n"))?;
+            assert!(!config.feedback_manager.enabled);
+            assert!(config.basic.enabled);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn feedback_manager_toggle_rejects_duplicate_aliases() {
+        let result = toml::from_str::<PluginsConfig>(
+            "[feedback_manager]\nenabled = true\n[feedback]\nenabled = false\n",
+        );
+        assert!(result.is_err());
+    }
+
+    #[test]
+    fn rabbitmq_config_required_only_when_forwarding_enabled() -> anyhow::Result<()> {
+        let base = r#"
+[feishu]
+app_id = "test"
+app_secret = "test"
+[bot]
+target_chat_id = "test-chat"
+[database]
+path = ":memory:"
+[plugins.feedback_manager]
+enabled = false
+[access]
+"#;
+        let config: Config = toml::from_str(base)?;
+        assert!(config.plugins.rabbitmq_forwarder.enabled);
+        assert!(config.validate().is_err());
+
+        let disabled: Config = toml::from_str(&format!(
+            "{base}\n[plugins.rabbitmq_forwarder]\nenabled = false\n"
+        ))?;
+        assert!(disabled.rabbitmq.is_none());
+        disabled.validate()?;
+
+        let configured: Config = toml::from_str(&format!(
+            "{base}\n[rabbitmq]\nurl = \"amqp://example.invalid\"\nqueue = \"test\"\n"
+        ))?;
+        configured.validate()?;
         Ok(())
     }
 }

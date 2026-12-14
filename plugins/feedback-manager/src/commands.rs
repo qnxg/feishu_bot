@@ -20,36 +20,64 @@ fn parse_fast_reply_id(args: &str) -> Option<&str> {
 
 pub fn register_commands(
     registry: &mut CommandRegistry,
+    plugin_id: &'static str,
     service: Arc<FeedbackService>,
 ) -> anyhow::Result<()> {
-    registry.register(Box::new(FeedbackDetailCommand {
-        service: Arc::clone(&service),
-    }))?;
-    registry.register(Box::new(FeedbackConfirmCommand {
-        service: Arc::clone(&service),
-    }))?;
-    registry.register(Box::new(FeedbackReplyCommand {
-        service: Arc::clone(&service),
-    }))?;
-    registry.register(Box::new(FeedbackResolveCommand {
-        service: Arc::clone(&service),
-    }))?;
-    registry.register(Box::new(FeedbackListCommand {
-        service: Arc::clone(&service),
-    }))?;
-    registry.register(Box::new(FeedbackImageCommand {
-        service: Arc::clone(&service),
-    }))?;
-    registry.register(Box::new(FastReplyUpdateCommand {
-        service: Arc::clone(&service),
-    }))?;
-    registry.register(Box::new(FastReplyDetailCommand {
-        service: Arc::clone(&service),
-    }))?;
-    registry.register(Box::new(FastReplyListCommand {
-        service: Arc::clone(&service),
-    }))?;
-    registry.register(Box::new(FastReplyDeleteCommand { service }))?;
+    registry.register(
+        plugin_id,
+        Box::new(FeedbackDetailCommand {
+            service: Arc::clone(&service),
+        }),
+    )?;
+    registry.register(
+        plugin_id,
+        Box::new(FeedbackConfirmCommand {
+            service: Arc::clone(&service),
+        }),
+    )?;
+    registry.register(
+        plugin_id,
+        Box::new(FeedbackReplyCommand {
+            service: Arc::clone(&service),
+        }),
+    )?;
+    registry.register(
+        plugin_id,
+        Box::new(FeedbackResolveCommand {
+            service: Arc::clone(&service),
+        }),
+    )?;
+    registry.register(
+        plugin_id,
+        Box::new(FeedbackListCommand {
+            service: Arc::clone(&service),
+        }),
+    )?;
+    registry.register(
+        plugin_id,
+        Box::new(FeedbackImageCommand {
+            service: Arc::clone(&service),
+        }),
+    )?;
+    registry.register(
+        plugin_id,
+        Box::new(FastReplyUpdateCommand {
+            service: Arc::clone(&service),
+        }),
+    )?;
+    registry.register(
+        plugin_id,
+        Box::new(FastReplyDetailCommand {
+            service: Arc::clone(&service),
+        }),
+    )?;
+    registry.register(
+        plugin_id,
+        Box::new(FastReplyListCommand {
+            service: Arc::clone(&service),
+        }),
+    )?;
+    registry.register(plugin_id, Box::new(FastReplyDeleteCommand { service }))?;
 
     Ok(())
 }

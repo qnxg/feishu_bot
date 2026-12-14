@@ -10,7 +10,6 @@ message_format = "text"
 
 [bot]
 target_chat_id = "oc_example"
-admin_open_ids = []
 
 [yqwork]
 base_url = "https://api.work.qnxg.cn"
@@ -19,6 +18,10 @@ jwt_secret = ""
 
 [database]
 path = "feishu_bot.db"
+
+# 某群内允许使用的插件；
+[access.chats.oc_example]
+plugins = ["basic", "feedback_manager"]
 
 #下面为插件开关
 [plugins.basic]

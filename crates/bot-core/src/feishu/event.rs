@@ -4,6 +4,8 @@ use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 
 use super::client::FeishuClient;
+use crate::access::ChatAccessPolicy;
+use crate::admin_storage::AdminStorage;
 use crate::command::{self, CommandRegistry};
 use crate::config::FeishuConfig;
 use crate::event_storage::EventStorage;
@@ -11,9 +13,9 @@ use crate::interaction::{self, CardActionRegistry, IncomingCardAction};
 use crate::message::{IncomingMessage, MessageContent};
 
 // 事件处理器
-struct EventPrinter {
-    // 目标群id
-    target_chat_id: String,
+struct EventPrinter<'a> {
+    // 群权限策略
+    access_policy: &'a ChatAccessPolicy,
     // 指令消息发送端
     message_tx: mpsc::Sender<IncomingEvent>,
 }
@@ -25,13 +27,13 @@ pub(crate) enum IncomingEvent {
 }
 
 // 处理事件与连接状态
-impl Handler for EventPrinter {
+impl Handler for EventPrinter<'_> {
     // 处理每一次监听到的事件
     fn on_event(&self, event: Event) {
         // 检查卡片按钮回调
         match parse_card_action(&event) {
             Ok(Some(incoming_action)) => {
-                if incoming_action.chat_id != self.target_chat_id {
+                if !self.access_policy.contains_chat(&incoming_action.chat_id) {
                     return;
                 }
                 tracing::debug!(
@@ -59,8 +61,8 @@ impl Handler for EventPrinter {
 
         match parse_message(&event) {
             Ok(Some(incoming_message)) => {
-                // 忽略其他群的消息
-                if incoming_message.chat_id != self.target_chat_id {
+                // 忽略未配置群的消息
+                if !self.access_policy.contains_chat(&incoming_message.chat_id) {
                     return;
                 }
                 tracing::debug!(
@@ -100,10 +102,11 @@ impl Handler for EventPrinter {
 pub(super) async fn listen(
     feishu_config: &FeishuConfig,
     shutdown: &CancellationToken,
-    target_chat_id: &str,
     storage: &EventStorage,
     command_registry: &CommandRegistry,
     card_registry: &CardActionRegistry,
+    access_policy: &ChatAccessPolicy,
+    admin_storage: &AdminStorage,
 ) -> anyhow::Result<()> {
     // 创建长连接客户端
     let ws_config = feishu_ws::Config::new(
@@ -117,7 +120,7 @@ pub(super) async fn listen(
 
     // 创建处理器
     let handler = EventPrinter {
-        target_chat_id: target_chat_id.to_owned(),
+        access_policy,
         message_tx,
     };
 
@@ -138,6 +141,8 @@ pub(super) async fn listen(
         storage,
         command_registry,
         card_registry,
+        access_policy,
+        admin_storage,
     );
 
     tokio::pin!(running);
@@ -306,6 +311,8 @@ pub(crate) async fn process_events(
     storage: &EventStorage,
     command_registry: &CommandRegistry,
     card_registry: &CardActionRegistry,
+    access_policy: &ChatAccessPolicy,
+    admin_storage: &AdminStorage,
 ) -> anyhow::Result<()> {
     // 每小时清理过期事件(每一小时触发一次清理)
     let mut cleanup_timer = tokio::time::interval(std::time::Duration::from_secs(60 * 60));
@@ -352,6 +359,8 @@ pub(crate) async fn process_events(
                                 &incoming_message,
                                 &command.name,
                                 &command.args,
+                                access_policy,
+                                admin_storage,
                             )
                             .await {
                                 report_operation_error(
@@ -381,6 +390,8 @@ pub(crate) async fn process_events(
                             card_registry,
                             feishu_client,
                             &incoming_action,
+                            access_policy,
+                            admin_storage,
                         ).await {
                             report_operation_error(
                                 feishu_client,

@@ -29,9 +29,13 @@ impl Plugin for FeedbackManagerPlugin {
     }
 
     fn register(&self, registrar: &mut PluginRegistrar<'_>) -> anyhow::Result<()> {
-        commands::register_commands(registrar.commands, Arc::clone(&self.service))?;
+        commands::register_commands(registrar.commands, self.id(), Arc::clone(&self.service))?;
 
-        interaction::register_card_actions(registrar.card_actions, Arc::clone(&self.service))?;
+        interaction::register_card_actions(
+            registrar.card_actions,
+            self.id(),
+            Arc::clone(&self.service),
+        )?;
 
         Ok(())
     }

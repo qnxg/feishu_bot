@@ -40,15 +40,22 @@ pub struct FeedbackImageAction {
 
 pub fn register_card_actions(
     registry: &mut CardActionRegistry,
+    plugin_id: &'static str,
     service: Arc<FeedbackService>,
 ) -> anyhow::Result<()> {
-    registry.register(Box::new(FeedbackDetailAction {
-        service: Arc::clone(&service),
-    }))?;
-    registry.register(Box::new(FeedbackListAction {
-        service: Arc::clone(&service),
-    }))?;
-    registry.register(Box::new(FeedbackImageAction { service }))?;
+    registry.register(
+        plugin_id,
+        Box::new(FeedbackDetailAction {
+            service: Arc::clone(&service),
+        }),
+    )?;
+    registry.register(
+        plugin_id,
+        Box::new(FeedbackListAction {
+            service: Arc::clone(&service),
+        }),
+    )?;
+    registry.register(plugin_id, Box::new(FeedbackImageAction { service }))?;
 
     Ok(())
 }

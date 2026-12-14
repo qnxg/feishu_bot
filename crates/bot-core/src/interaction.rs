@@ -1,7 +1,10 @@
 use async_trait::async_trait;
 use serde_json::Value;
 
-use crate::{feishu::client::FeishuClient, message::MessageContent};
+use crate::{
+    access::ChatAccessPolicy, admin_storage::AdminStorage, feishu::client::FeishuClient,
+    message::MessageContent,
+};
 
 pub struct IncomingCardAction {
     pub event_id: String,       // 点击事件的唯一id
@@ -21,32 +24,49 @@ pub struct CardActionContext<'a> {
 pub trait CardActionHandler: Send + Sync {
     fn name(&self) -> &'static str;
 
+    fn admin_only(&self) -> bool {
+        false
+    }
+
     async fn handle(&self, ctx: &mut CardActionContext<'_>) -> anyhow::Result<()>;
 }
 
+// 保存卡片处理器及其所属插件
+pub struct RegisteredCardAction {
+    pub plugin_id: &'static str,
+    pub handler: Box<dyn CardActionHandler>,
+}
+
 pub struct CardActionRegistry {
-    handlers: Vec<Box<dyn CardActionHandler>>,
+    registered_actions: Vec<RegisteredCardAction>,
 }
 
 impl CardActionRegistry {
     pub fn new() -> Self {
-        CardActionRegistry { handlers: vec![] }
+        CardActionRegistry {
+            registered_actions: vec![],
+        }
     }
 
-    pub fn find(&self, name: &str) -> Option<&dyn CardActionHandler> {
-        for handler in &self.handlers {
-            if handler.name() == name {
-                return Some(handler.as_ref());
+    pub fn find(&self, name: &str) -> Option<&RegisteredCardAction> {
+        for entry in &self.registered_actions {
+            if entry.handler.name() == name {
+                return Some(entry);
             }
         }
         None
     }
 
-    pub fn register(&mut self, handler: Box<dyn CardActionHandler>) -> anyhow::Result<()> {
+    pub fn register(
+        &mut self,
+        plugin_id: &'static str,
+        handler: Box<dyn CardActionHandler>,
+    ) -> anyhow::Result<()> {
         if self.find(handler.name()).is_some() {
             anyhow::bail!("卡片动作名称冲突：{}", handler.name());
         } else {
-            self.handlers.push(handler);
+            self.registered_actions
+                .push(RegisteredCardAction { plugin_id, handler });
             Ok(())
         }
     }
@@ -56,6 +76,8 @@ pub async fn execute_card_action(
     registry: &CardActionRegistry,
     feishu_client: &mut FeishuClient,
     event: &IncomingCardAction,
+    access_policy: &ChatAccessPolicy,
+    admin_storage: &AdminStorage,
 ) -> anyhow::Result<()> {
     let mut ctx = CardActionContext {
         event,
@@ -63,8 +85,29 @@ pub async fn execute_card_action(
     };
 
     match registry.find(&event.action) {
-        Some(handler) => {
-            handler.handle(&mut ctx).await?;
+        Some(entry) => {
+            // 旧卡片同样按当前群的插件权限检查
+            if !access_policy.allows_plugin(&event.chat_id, entry.plugin_id) {
+                let content = MessageContent::Text {
+                    text: "当前群未获准使用该插件".to_string(),
+                };
+                ctx.feishu_client
+                    .reply_message(&event.message_id, &content)
+                    .await?;
+                return Ok(());
+            }
+
+            if entry.handler.admin_only() && !admin_storage.is_admin(&event.sender_open_id).await? {
+                let content = MessageContent::Text {
+                    text: "该操作仅限管理员使用".to_string(),
+                };
+                ctx.feishu_client
+                    .reply_message(&event.message_id, &content)
+                    .await?;
+                return Ok(());
+            }
+
+            entry.handler.handle(&mut ctx).await?;
         }
         None => {
             let content = MessageContent::Text {

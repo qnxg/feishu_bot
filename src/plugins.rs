@@ -95,7 +95,6 @@ app_id = "test-app"
 app_secret = "test-secret"
 [bot]
 target_chat_id = "test-chat"
-admin_open_ids = []
 [database]
 path = ":memory:"
 [yqwork]
@@ -106,6 +105,8 @@ jwt_secret = "test-secret"
 url = "amqp://example.invalid"
 queue = "test"
 message_format = "feedback"
+[access.chats.test-chat]
+plugins = ["basic", "feedback_manager"]
 "#,
         )?)
     }
@@ -132,13 +133,13 @@ message_format = "feedback"
             "回复列表",
             "回复删除",
         ];
-        let help = registry.help_text();
+        let help = registry.help_text("test-chat", &config.build_access_policy());
         for name in names {
             assert!(registry.find(name).is_some(), "缺少指令：{name}");
             assert!(help.contains(name), "帮助缺少指令：{name}");
         }
         assert_eq!(
-            registry.find("help").map(|handler| handler.name()),
+            registry.find("help").map(|entry| entry.handler.name()),
             Some("帮助")
         );
         assert_eq!(
@@ -185,7 +186,7 @@ message_format = "feedback"
         }
         assert_eq!(
             commands
-                .help_text()
+                .help_text("test-chat", &config.build_access_policy())
                 .lines()
                 .filter(|line| !line.is_empty())
                 .count(),
