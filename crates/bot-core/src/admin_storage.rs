@@ -76,6 +76,13 @@ impl AdminStorage {
 
         Ok(result.rows_affected() == 1)
     }
+
+    pub async fn has_admin(&self) -> anyhow::Result<bool> {
+        let exists = sqlx::query_scalar::<_, bool>("SELECT EXISTS(SELECT 1 FROM bot_admin)")
+            .fetch_one(&self.pool)
+            .await?;
+        Ok(exists)
+    }
 }
 
 #[cfg(test)]

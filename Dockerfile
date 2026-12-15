@@ -13,7 +13,8 @@ WORKDIR /app
 
 COPY --chown=bot:bot \
     target/x86_64-unknown-linux-musl/release/feishu_bot \
-    /app/feishu_bot
+    target/x86_64-unknown-linux-musl/release/init_bot \
+    /app/
 
 USER bot
 
