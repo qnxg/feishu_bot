@@ -12,6 +12,10 @@ use crate::{card, image};
 #[derive(Deserialize)]
 struct FeedbackDetailParams {
     feedback_id: u32,
+    #[serde(default)]
+    from_list: bool,
+    #[serde(default)]
+    retry: bool,
 }
 
 pub struct FeedbackDetailAction {
@@ -139,22 +143,32 @@ impl CardActionHandler for FeedbackDetailAction {
         // 解析参数
         let params: FeedbackDetailParams = serde_json::from_value(ctx.event.value.clone())?;
 
-        let feedback = self
-            .service
-            .yqwork
-            .get_feedback_detail(params.feedback_id)
-            .await?
-            .ok_or_else(|| anyhow::anyhow!("未找到该反馈"))?;
-        let replies = self
-            .service
-            .yqwork
-            .get_feedback_replies(feedback.id)
-            .await?;
-        let card = card::feedback_detail_card(&feedback, &replies)?;
+        let lookup = card::load_feedback_detail_card(
+            &self.service.yqwork,
+            ctx.feishu_client,
+            params.feedback_id,
+        )
+        .await?;
 
-        ctx.feishu_client
-            .update_card(&ctx.event.message_id, &card)
-            .await?;
+        // 从列表点开或首次查询失败时，用新卡片保留原消息。重试时直接更新失败卡片。
+        let message_id = if params.from_list || (lookup.feedback_id.is_none() && !params.retry) {
+            ctx.feishu_client
+                .reply_message(&ctx.event.message_id, &MessageContent::Card(lookup.card))
+                .await?
+                .message_id
+        } else {
+            ctx.feishu_client
+                .update_card(&ctx.event.message_id, &lookup.card)
+                .await?;
+            ctx.event.message_id.clone()
+        };
+
+        if let Some(id) = lookup.feedback_id {
+            self.service
+                .storage
+                .save_feedback_message(&ctx.event.chat_id, &message_id, id)
+                .await?;
+        }
 
         Ok(())
     }

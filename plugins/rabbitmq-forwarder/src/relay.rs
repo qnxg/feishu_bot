@@ -2,23 +2,40 @@ use async_trait::async_trait;
 use bot_core::feishu::client::FeishuClient;
 use bot_feedback_common::FeedbackMessageStore;
 use bot_rabbitmq::QueueMessageHandler;
+use bot_yqwork::YqworkClient;
 use tokio_util::sync::CancellationToken;
 
-use crate::config::{QueueMessageFormat, RabbitMqConfig};
+use crate::config::RabbitMqConfig;
 use crate::message;
+
+#[derive(Clone)]
+pub(super) enum RelayMode {
+    Text,
+    Feedback(YqworkClient),
+}
 
 // 将队列消息转为飞书消息，保留文本与反馈两种处理模式
 struct RelayHandler<'a> {
     feishu_client: &'a mut FeishuClient,
     chat_id: &'a str,
     storage: &'a FeedbackMessageStore,
-    message_format: QueueMessageFormat,
+    mode: &'a RelayMode,
 }
 
 #[async_trait]
 impl QueueMessageHandler for RelayHandler<'_> {
     async fn handle(&mut self, data: &[u8]) -> anyhow::Result<()> {
-        let (content, feedback_id) = message::prepare_message(data, self.message_format)?;
+        let (content, feedback_id) = match self.mode {
+            RelayMode::Text => (message::text_content(data)?, None),
+            RelayMode::Feedback(yqwork) => {
+                let feedback_id = message::parse_feedback_id(data)?;
+                let detail = yqwork.get_feedback_detail_with_retry(feedback_id).await;
+                (
+                    message::feedback_content(feedback_id, detail)?,
+                    Some(feedback_id),
+                )
+            }
+        };
         let receipt = self
             .feishu_client
             .send_message(self.chat_id, &content)
@@ -46,12 +63,13 @@ pub(super) async fn run(
     chat_id: &str,
     shutdown: &CancellationToken,
     storage: &FeedbackMessageStore,
+    mode: &RelayMode,
 ) -> anyhow::Result<()> {
     let mut handler = RelayHandler {
         feishu_client,
         chat_id,
         storage,
-        message_format: config.message_format,
+        mode,
     };
     bot_rabbitmq::run(
         &config.url,

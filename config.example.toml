@@ -5,7 +5,7 @@ app_secret = "replace-me"
 [rabbitmq]
 url = "amqp://guest:guest@localhost:5672/%2f"
 queue = "message.feishubot"
-# text为纯文本，feedback为后端反馈JSON,如果是正常发送卡片消息这里改填feedback
+# text 转发纯文本。feedback 读取 JSON 的 id，经 [yqwork] 查询后发送反馈卡片
 message_format = "text"
 
 [bot]

@@ -390,9 +390,7 @@ dependencies = [
  "async-trait",
  "bot-core",
  "bot-feedback-common",
- "chrono",
- "jsonwebtoken",
- "reqwest",
+ "bot-yqwork",
  "serde",
  "serde_json",
  "sqlx",
@@ -409,6 +407,7 @@ dependencies = [
  "bot-core",
  "bot-feedback-common",
  "bot-rabbitmq",
+ "bot-yqwork",
  "serde",
  "serde_json",
  "tokio-util",
@@ -426,6 +425,19 @@ dependencies = [
  "tokio",
  "tokio-util",
  "tracing",
+]
+
+[[package]]
+name = "bot-yqwork"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "chrono",
+ "jsonwebtoken",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "tokio",
 ]
 
 [[package]]
@@ -888,6 +900,7 @@ dependencies = [
  "bot-plugin-basic",
  "bot-plugin-feedback-manager",
  "bot-plugin-rabbitmq-forwarder",
+ "bot-yqwork",
  "serde",
  "sqlx",
  "tokio",

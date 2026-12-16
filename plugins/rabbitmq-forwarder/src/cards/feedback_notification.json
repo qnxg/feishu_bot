@@ -24,13 +24,6 @@
         "tag": "button",
         "text": {
           "tag": "plain_text",
-          "content": "查看图片"
-        }
-      },
-      {
-        "tag": "button",
-        "text": {
-          "tag": "plain_text",
           "content": "查看最新详情"
         }
       }

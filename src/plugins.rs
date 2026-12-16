@@ -7,9 +7,9 @@ use bot_feedback_common::FeedbackMessageStore;
 use bot_plugin_basic::BasicPlugin;
 use bot_plugin_feedback_manager::{
     FeedbackManagerPlugin, service::FeedbackService, storage::FeedbackStorage,
-    yqwork::client::YqworkClient,
 };
 use bot_plugin_rabbitmq_forwarder::RabbitMqForwarderPlugin;
+use bot_yqwork::YqworkClient;
 use sqlx::SqlitePool;
 
 use crate::config::Config;
@@ -24,6 +24,14 @@ pub async fn build_registry(
     let mut card_action_registry = CardActionRegistry::new();
     let mut task_registry = TaskRegistry::new();
 
+    // 反馈插件和反馈转发共享工作台 HTTP 客户端的连接池
+    let yqwork = if config.requires_yqwork() {
+        let yqwork_config = config.yqwork.as_ref().context("缺少工作台配置 [yqwork]")?;
+        Some(YqworkClient::new(yqwork_config.clone()).context("初始化工作台客户端失败")?)
+    } else {
+        None
+    };
+
     // 创建插件列表
     let mut plugins: Vec<Box<dyn Plugin>> = Vec::new();
 
@@ -32,13 +40,7 @@ pub async fn build_registry(
     }
 
     if config.plugins.feedback_manager.enabled {
-        let yqwork_config = config
-            .yqwork
-            .as_ref()
-            .context("反馈插件已启用，但缺少工作台配置")?;
-
-        let client =
-            YqworkClient::new(yqwork_config.clone()).context("初始化反馈插件工作台客户端失败")?;
+        let client = yqwork.clone().context("反馈插件缺少工作台客户端")?;
 
         let storage = FeedbackStorage::new(pool.clone())
             .await
@@ -64,7 +66,8 @@ pub async fn build_registry(
             config.feishu.clone(),
             config.bot.target_chat_id.clone(),
             storage,
-        )));
+            yqwork,
+        )?));
     }
 
     // 创建注册器
@@ -214,7 +217,7 @@ plugins = ["basic", "feedback_manager"]
         let pool = bot_core::database::open_database(":memory:").await?;
         let mut config = test_config()?;
         config.plugins.feedback_manager.enabled = false;
-        config.yqwork = None;
+        config.validate()?;
         let (commands, actions, task_registry) = build_registry(&config, &pool).await?;
         assert!(commands.find("查看").is_none());
         assert!(actions.find("feedback_detail").is_none());

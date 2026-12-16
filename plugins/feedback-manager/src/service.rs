@@ -1,6 +1,7 @@
 use bot_core::message::IncomingMessage;
+use bot_yqwork::YqworkClient;
 
-use crate::{storage::FeedbackStorage, yqwork::client::YqworkClient};
+use crate::storage::FeedbackStorage;
 
 // 创建服务，用于集中提供反馈业务需要的能力
 pub struct FeedbackService {

@@ -4,8 +4,8 @@ use bot_core::task::BackgroundTask;
 use bot_feedback_common::FeedbackMessageStore;
 use tokio_util::sync::CancellationToken;
 
-use super::relay;
 use crate::config::RabbitMqConfig;
+use crate::relay::{self, RelayMode};
 
 // 一个转发任务，后续交付给任务管理器统一处理
 pub(super) struct RabbitMqForwardTask {
@@ -13,6 +13,7 @@ pub(super) struct RabbitMqForwardTask {
     feishu_client: FeishuClient,
     chat_id: String,
     storage: FeedbackMessageStore,
+    mode: RelayMode,
 }
 
 impl RabbitMqForwardTask {
@@ -21,12 +22,14 @@ impl RabbitMqForwardTask {
         feishu_client: FeishuClient,
         chat_id: String,
         storage: FeedbackMessageStore,
+        mode: RelayMode,
     ) -> Self {
         RabbitMqForwardTask {
             config,
             feishu_client,
             chat_id,
             storage,
+            mode,
         }
     }
 }
@@ -44,6 +47,7 @@ impl BackgroundTask for RabbitMqForwardTask {
             &self.chat_id,
             &shutdown,
             &self.storage,
+            &self.mode,
         )
         .await
     }

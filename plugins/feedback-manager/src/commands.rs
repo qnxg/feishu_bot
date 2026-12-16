@@ -97,32 +97,24 @@ impl CommandHandler for FeedbackDetailCommand {
     }
 
     async fn handle(&self, ctx: &mut CommandContext<'_>, args: &str) -> anyhow::Result<()> {
-        let (content, feedback_id) =
-            match self.service.resolve_feedback_id(ctx.message, args).await? {
-                Some(id) => match self.service.yqwork.get_feedback_detail(id).await? {
-                    Some(feedback) => {
-                        let replies = self
-                            .service
-                            .yqwork
-                            .get_feedback_replies(feedback.id)
-                            .await?;
-                        let card = card::feedback_detail_card(&feedback, &replies)?;
-                        (MessageContent::Card(card), Some(feedback.id))
-                    }
-                    None => (
-                        MessageContent::Text {
-                            text: "未找到该反馈".to_string(),
-                        },
-                        None,
-                    ),
+        let (content, feedback_id) = match self
+            .service
+            .resolve_feedback_id(ctx.message, args)
+            .await?
+        {
+            Some(id) => {
+                let lookup =
+                    card::load_feedback_detail_card(&self.service.yqwork, ctx.feishu_client, id)
+                        .await?;
+                (MessageContent::Card(lookup.card), lookup.feedback_id)
+            }
+            None => (
+                MessageContent::Text {
+                    text: self.usage().to_string(),
                 },
-                None => (
-                    MessageContent::Text {
-                        text: self.usage().to_string(),
-                    },
-                    None,
-                ),
-            };
+                None,
+            ),
+        };
 
         let receipt = ctx
             .feishu_client
@@ -192,7 +184,8 @@ impl CommandHandler for FeedbackReplyCommand {
                         .yqwork
                         .get_feedback_replies(feedback.id)
                         .await?;
-                    let card = card::feedback_detail_card(&feedback, &replies)?;
+                    let card =
+                        card::feedback_detail_card(&feedback, &replies, ctx.feishu_client).await?;
                     (MessageContent::Card(card), Some(feedback.id))
                 }
                 None => (
@@ -285,7 +278,9 @@ impl CommandHandler for FeedbackResolveCommand {
                         .yqwork
                         .get_feedback_replies(updated_feedback.id)
                         .await?;
-                    let card = card::feedback_detail_card(&updated_feedback, &replies)?;
+                    let card =
+                        card::feedback_detail_card(&updated_feedback, &replies, ctx.feishu_client)
+                            .await?;
                     (MessageContent::Card(card), Some(updated_feedback.id))
                 }
                 None => (

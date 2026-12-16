@@ -28,14 +28,6 @@
         "tag": "button",
         "text": {
           "tag": "plain_text",
-          "content": "查看图片"
-        },
-        "disabled": true
-      },
-      {
-        "tag": "button",
-        "text": {
-          "tag": "plain_text",
           "content": "刷新"
         }
       }

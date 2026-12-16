@@ -5,8 +5,9 @@ use serde::Deserialize;
 
 use bot_core::access::ChatAccessPolicy;
 pub use bot_core::config::FeishuConfig;
-pub use bot_plugin_feedback_manager::config::YqworkConfig;
+use bot_plugin_rabbitmq_forwarder::config::QueueMessageFormat;
 pub use bot_plugin_rabbitmq_forwarder::config::RabbitMqConfig;
+use bot_yqwork::YqworkConfig;
 
 // 插件开关
 #[derive(Deserialize)]
@@ -78,6 +79,14 @@ impl Config {
         Ok(config)
     }
 
+    pub(crate) fn requires_yqwork(&self) -> bool {
+        self.plugins.feedback_manager.enabled
+            || (self.plugins.rabbitmq_forwarder.enabled
+                && self.rabbitmq.as_ref().is_some_and(|rabbitmq| {
+                    matches!(rabbitmq.message_format, QueueMessageFormat::Feedback)
+                }))
+    }
+
     pub fn validate(&self) -> anyhow::Result<()> {
         // 检查字段空值
         if self.feishu.app_id.trim().is_empty() {
@@ -107,11 +116,11 @@ impl Config {
             anyhow::bail!("bot.target_chat_id 不能为空");
         }
 
-        if self.plugins.feedback_manager.enabled {
+        if self.requires_yqwork() {
             let yqwork = self
                 .yqwork
                 .as_ref()
-                .ok_or_else(|| anyhow::anyhow!("反馈插件已启用，必须配置 [yqwork]"))?;
+                .ok_or_else(|| anyhow::anyhow!("启用反馈管理或反馈转发时，必须配置 [yqwork]"))?;
 
             if yqwork.base_url.trim().is_empty() {
                 anyhow::bail!("yqwork.base_url 不能为空");
@@ -248,6 +257,18 @@ enabled = false
             "{base}\n[rabbitmq]\nurl = \"amqp://example.invalid\"\nqueue = \"test\"\n"
         ))?;
         configured.validate()?;
+
+        let feedback_config = format!(
+            "{base}\n[rabbitmq]\nurl = \"amqp://example.invalid\"\nqueue = \"test\"\nmessage_format = \"feedback\"\n"
+        );
+        let feedback: Config = toml::from_str(&feedback_config)?;
+        let error = feedback.validate().unwrap_err();
+        assert!(error.to_string().contains("[yqwork]"));
+
+        let feedback: Config = toml::from_str(&format!(
+            "{feedback_config}\n[yqwork]\nbase_url = \"https://example.invalid\"\nuser_id = 0\njwt_secret = \"test\"\n"
+        ))?;
+        feedback.validate()?;
         Ok(())
     }
 }

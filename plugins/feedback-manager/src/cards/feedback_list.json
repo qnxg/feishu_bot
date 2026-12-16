@@ -14,11 +14,11 @@
     "elements": [
       {
         "tag": "column_set",
+        "horizontal_spacing": "small",
         "columns": [
           {
             "tag": "column",
-            "width": "weighted",
-            "weight": 1,
+            "width": "auto",
             "elements": [
               {
                 "tag": "button",
@@ -31,8 +31,7 @@
           },
           {
             "tag": "column",
-            "width": "weighted",
-            "weight": 1,
+            "width": "auto",
             "elements": [
               {
                 "tag": "button",
@@ -45,8 +44,7 @@
           },
           {
             "tag": "column",
-            "width": "weighted",
-            "weight": 1,
+            "width": "auto",
             "elements": [
               {
                 "tag": "button",
@@ -60,23 +58,16 @@
         ]
       },
       {
-        "tag": "markdown",
-        "content": ""
-      },
-      {
-        "tag": "markdown",
-        "content": ""
-      },
-      {
         "tag": "hr"
       },
       {
         "tag": "column_set",
+        "horizontal_spacing": "small",
         "columns": [
           {
             "tag": "column",
-            "width": "weighted",
-            "weight": 1,
+            "width": "auto",
+            "vertical_align": "center",
             "elements": [
               {
                 "tag": "button",
@@ -91,6 +82,7 @@
             "tag": "column",
             "width": "weighted",
             "weight": 1,
+            "vertical_align": "center",
             "elements": [
               {
                 "tag": "markdown",
@@ -101,8 +93,8 @@
           },
           {
             "tag": "column",
-            "width": "weighted",
-            "weight": 1,
+            "width": "auto",
+            "vertical_align": "center",
             "elements": [
               {
                 "tag": "button",

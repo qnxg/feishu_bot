@@ -15,6 +15,7 @@ tracing = "0.1.44"
 tracing-appender = "0.2.5"
 tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
 bot-core = { path = "crates/bot-core" }
+bot-yqwork = { path = "crates/yqwork-client" }
 bot-feedback-common = { path = "shared/feedback" }
 bot-plugin-rabbitmq-forwarder = { path = "plugins/rabbitmq-forwarder" }
 bot-plugin-feedback-manager = { path = "plugins/feedback-manager" }
@@ -24,6 +25,7 @@ bot-plugin-basic = { path = "plugins/basic" }
 members = [
     "crates/bot-core",
     "crates/bot-rabbitmq",
+    "crates/yqwork-client",
     "shared/feedback",
     "plugins/basic",
     "plugins/feedback-manager",
