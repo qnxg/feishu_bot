@@ -64,3 +64,5 @@ jobs:
         run: |
           docker tag feishu_bot:check "$IMAGE:sha-$GITHUB_SHA"
           docker push "$IMAGE:sha-$GITHUB_SHA"
+          docker tag feishu_bot:check "$IMAGE:stable"
+          docker push "$IMAGE:stable"
