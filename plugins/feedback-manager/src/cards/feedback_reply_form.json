@@ -13,14 +13,42 @@
             }
         },
         {
-            "tag": "button",
-            "name": "send_reply",
-            "type": "primary",
-            "form_action_type": "submit",
-            "text": {
-                "tag": "plain_text",
-                "content": "发送回复"
-            }
+            "tag": "column_set",
+            "flex_mode": "none",
+            "horizontal_spacing": "extra_large",
+            "columns": [
+                {
+                    "tag": "column",
+                    "width": "auto",
+                    "elements": [
+                        {
+                            "tag": "button",
+                            "name": "send_reply",
+                            "type": "primary",
+                            "form_action_type": "submit",
+                            "text": {
+                                "tag": "plain_text",
+                                "content": "发送回复"
+                            }
+                        }
+                    ]
+                },
+                {
+                    "tag": "column",
+                    "width": "auto",
+                    "elements": [
+                        {
+                            "tag": "button",
+                            "name": "cancel_reply",
+                            "form_action_type": "submit",
+                            "text": {
+                                "tag": "plain_text",
+                                "content": "取消"
+                            }
+                        }
+                    ]
+                }
+            ]
         }
     ]
 }

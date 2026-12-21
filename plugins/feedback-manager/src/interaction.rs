@@ -247,8 +247,7 @@ impl CardActionHandler for FeedbackStatusChangeAction {
                         .yqwork
                         .update_feedback_status(params.feedback_id, 1)
                         .await?
-                } else if (feedback.status == 1 || feedback.status == 2) && &params.change == "解决"
-                {
+                } else if matches!(feedback.status, 0..=2) && params.change == "解决" {
                     self.service
                         .yqwork
                         .update_feedback_status(params.feedback_id, 3)
@@ -493,16 +492,10 @@ mod tests {
 
             let after = card["body"]["elements"].as_array().unwrap();
             assert_eq!(after.len(), before.len());
-            assert_eq!(after[1..after.len() - 1], before[1..before.len() - 1]);
-
-            let cancel = &after[0]["columns"][1]["elements"][0];
-            assert_eq!(cancel["text"]["content"], "取消");
+            assert_eq!(after[..after.len() - 1], before[..before.len() - 1]);
             assert_eq!(
-                cancel["behaviors"],
-                json!([{
-                    "type": "callback",
-                    "value": {"action": "feedback_detail", "feedback_id": 73}
-                }])
+                after[0]["columns"][1]["elements"][0]["text"]["content"],
+                "刷新"
             );
 
             let form = after.last().unwrap();
@@ -515,7 +508,23 @@ mod tests {
                 serde_json::from_value(json!({(field): "第一行\n第二行"}))?;
             assert_eq!(reply.reply_content, "第一行\n第二行");
 
-            let submit = &form["elements"][1];
+            let row = &form["elements"][1];
+            assert_eq!(row["tag"], "column_set");
+            assert_eq!(row["flex_mode"], "none");
+            let submit = &row["columns"][0]["elements"][0];
+            let cancel = &row["columns"][1]["elements"][0];
+            assert_eq!(cancel["tag"], "button");
+            assert_eq!(cancel["form_action_type"], "submit");
+            assert_ne!(cancel["name"], submit["name"]);
+            assert_eq!(cancel["text"]["content"], "取消");
+            assert_eq!(
+                cancel["behaviors"],
+                json!([{
+                    "type": "callback",
+                    "value": {"action": "feedback_detail", "feedback_id": 73}
+                }])
+            );
+
             assert_eq!(submit["tag"], "button");
             assert_eq!(submit["text"]["content"], "发送回复");
             assert_eq!(submit["form_action_type"], "submit");

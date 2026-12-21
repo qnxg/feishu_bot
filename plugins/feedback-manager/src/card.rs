@@ -387,7 +387,7 @@ pub async fn feedback_detail_card(
     // 确认和解决共用状态变更回调。
     for (index, change, enabled) in [
         (1, "确认", feedback.status == 0),
-        (2, "解决", matches!(feedback.status, 1 | 2)),
+        (2, "解决", matches!(feedback.status, 0..=2)),
     ] {
         let button = &mut actions[index]["elements"][0];
         button["disabled"] = serde_json::json!(!enabled);
@@ -437,25 +437,16 @@ pub(crate) fn show_feedback_reply_form(card: &mut Value, feedback_id: u32) -> an
     let mut reply_form: Value =
         serde_json::from_str(include_str!("cards/feedback_reply_form.json"))?;
 
-    // 绑定按钮回调
-    let submit_button = &mut reply_form["elements"][1];
-    submit_button["behaviors"] = serde_json::json!([
-        {
+    // 取消仅重新加载详情，只有发送按钮进入写入处理器。
+    let buttons = &mut reply_form["elements"][1]["columns"];
+    for (index, action) in [(0, "feedback_reply_submit"), (1, "feedback_detail")] {
+        buttons[index]["elements"][0]["behaviors"] = serde_json::json!([{
             "type": "callback",
-            "value": {
-                "action": "feedback_reply_submit",
-                "feedback_id": feedback_id
-            }
-        }
-    ]);
+            "value": {"action": action, "feedback_id": feedback_id}
+        }]);
+    }
 
-    // 修改卡片最后一个元素为输入框
     *actions = reply_form;
-
-    // 复用刷新按钮作为取消按钮的行为
-    let cancel_button = &mut card["body"]["elements"][0]["columns"][1]["elements"][0];
-    cancel_button["text"]["content"] = serde_json::json!("取消");
-
     Ok(())
 }
 
@@ -581,7 +572,7 @@ mod tests {
 
         // 非法 URL 会在构建请求时失败，无需网络
         for (status, img_url, confirm_disabled, resolve_disabled) in [
-            (0, None, false, true),
+            (0, None, false, false),
             (1, None, true, false),
             (2, None, true, false),
             (3, Some("http://["), true, true),
