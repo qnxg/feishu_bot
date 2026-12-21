@@ -58,10 +58,24 @@ impl YqworkClient {
         &self,
         id: u32,
     ) -> anyhow::Result<Option<FeedbackDetail>> {
+        Self::retry_lookup(|| self.get_feedback_detail(id)).await
+    }
+
+    pub async fn get_feedback_replies_with_retry(
+        &self,
+        id: u32,
+    ) -> anyhow::Result<Vec<FeedbackReply>> {
+        Self::retry_lookup(|| self.get_feedback_replies(id)).await
+    }
+
+    async fn retry_lookup<T, F>(request: impl Fn() -> F) -> anyhow::Result<T>
+    where
+        F: Future<Output = anyhow::Result<T>>,
+    {
         // 单次请求最多等待三秒
         let attempt_timeout = std::time::Duration::from_secs(3);
         for delay_secs in [1, 2] {
-            let result = tokio::time::timeout(attempt_timeout, self.get_feedback_detail(id)).await;
+            let result = tokio::time::timeout(attempt_timeout, request()).await;
 
             match result {
                 Ok(Ok(feedback)) => return Ok(feedback),
@@ -72,7 +86,7 @@ impl YqworkClient {
             }
         }
 
-        tokio::time::timeout(attempt_timeout, self.get_feedback_detail(id)).await?
+        tokio::time::timeout(attempt_timeout, request()).await?
     }
 
     // 查看已回复的反馈的回复详情

@@ -2,33 +2,38 @@
 app_id = "cli_example"
 app_secret = "replace-me"
 
-[rabbitmq]
-url = "amqp://guest:guest@localhost:5672/%2f"
-queue = "message.feishubot"
-# text 转发纯文本。feedback 读取 JSON 的 id，经 [yqwork] 查询后发送反馈卡片
-message_format = "text"
-
 [bot]
 target_chat_id = "oc_example"
 
 [yqwork]
 base_url = "https://api.work.qnxg.cn"
 user_id = 0
-jwt_secret = ""
+jwt_secret = "replace-me"
 
 [database]
 path = "feishu_bot.db"
 
-# 某群内允许使用的插件；
+# 某群内允许使用的插件
 [access.chats.oc_example]
 plugins = ["basic", "feedback_manager"]
 
-#下面为插件开关
+# 插件开关
 [plugins.basic]
 enabled = true
 
 [plugins.feedback_manager]
 enabled = true
 
-[plugins.rabbitmq_forwarder]
+# 接收反馈编号，查询工作台后发送详情卡
+[plugins.feedback_manager.rabbitmq]
 enabled = true
+url = "amqp://guest:guest@localhost:5672/%2f"
+queue = "message.feishubot"
+
+# 独立的纯文本转发。两个插件同时运行时应使用不同队列
+[plugins.rabbitmq_forwarder]
+enabled = false
+
+[plugins.rabbitmq_forwarder.rabbitmq]
+url = "amqp://guest:guest@localhost:5672/%2f"
+queue = "message.feishubot.text"

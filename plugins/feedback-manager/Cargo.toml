@@ -4,14 +4,15 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
+bot-rabbitmq = { path = "../../crates/bot-rabbitmq" }
 bot-core = { path = "../../crates/bot-core" }
-bot-feedback-common = { path = "../../shared/feedback" }
 bot-yqwork = { path = "../../crates/yqwork-client" }
 serde = { version = "1.0.229", features = ["derive"] }
 anyhow = "1.0.104"
 serde_json = "1.0.154"
 sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "sqlite"] }
 async-trait = "0.1.92"
+tokio-util = { version = "0.7.20", features = ["rt"] }
 tracing = "0.1.44"
 tokio = { version = "1.54.1", features = ["macros"] }
 

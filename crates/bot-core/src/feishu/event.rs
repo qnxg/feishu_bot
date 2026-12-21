@@ -291,6 +291,8 @@ fn parse_card_action(event: &Event) -> anyhow::Result<Option<IncomingCardAction>
         .ok_or_else(|| anyhow::anyhow!("卡片回调缺少event_id"))?
         .to_owned();
 
+    let form_value = event.payload.pointer("/event/action/form_value").cloned();
+
     let incoming_action = IncomingCardAction {
         message_id,
         chat_id,
@@ -298,6 +300,7 @@ fn parse_card_action(event: &Event) -> anyhow::Result<Option<IncomingCardAction>
         action,
         event_id,
         value: value.clone(),
+        form_value,
     };
 
     Ok(Some(incoming_action))

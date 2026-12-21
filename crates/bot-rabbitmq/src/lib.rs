@@ -1,3 +1,6 @@
+mod config;
+pub use config::RabbitMqConfig;
+
 use std::{io::ErrorKind as IoErrorKind, time::Duration};
 
 use async_trait::async_trait;

@@ -8,24 +8,13 @@
       "tag": "plain_text",
       "content": ""
     },
-    "template": "blue"
+    "template": ""
   },
   "body": {
     "elements": [
       {
         "tag": "markdown",
         "content": ""
-      },
-      {
-        "tag": "markdown",
-        "content": ""
-      },
-      {
-        "tag": "button",
-        "text": {
-          "tag": "plain_text",
-          "content": "查看最新详情"
-        }
       }
     ]
   }

@@ -5,6 +5,7 @@ edition = "2024"
 default-run = "feishu_bot"
 
 [dependencies]
+bot-rabbitmq = { path = "crates/bot-rabbitmq" }
 anyhow = "1.0.104"
 serde = { version = "1.0.229", features = ["derive"] }
 sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "sqlite"] }
@@ -16,7 +17,6 @@ tracing-appender = "0.2.5"
 tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
 bot-core = { path = "crates/bot-core" }
 bot-yqwork = { path = "crates/yqwork-client" }
-bot-feedback-common = { path = "shared/feedback" }
 bot-plugin-rabbitmq-forwarder = { path = "plugins/rabbitmq-forwarder" }
 bot-plugin-feedback-manager = { path = "plugins/feedback-manager" }
 bot-plugin-basic = { path = "plugins/basic" }
@@ -26,7 +26,6 @@ members = [
     "crates/bot-core",
     "crates/bot-rabbitmq",
     "crates/yqwork-client",
-    "shared/feedback",
     "plugins/basic",
     "plugins/feedback-manager",
     "plugins/rabbitmq-forwarder",

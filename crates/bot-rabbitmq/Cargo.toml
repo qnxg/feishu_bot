@@ -11,3 +11,4 @@ tokio-util = { version = "0.7.20", features = ["rt"] }
 tracing = "0.1.44"
 async-trait = "0.1.92"
 futures-util = "0.3.34"
+serde = { version = "1.0.229", features = ["derive"] }

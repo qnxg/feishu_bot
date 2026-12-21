@@ -7,12 +7,13 @@ use crate::{
 };
 
 pub struct IncomingCardAction {
-    pub event_id: String,       // 点击事件的唯一id
-    pub message_id: String,     // 卡片消息id
-    pub chat_id: String,        // 卡片所在群聊id
-    pub sender_open_id: String, // 点击按钮的用户id
-    pub action: String,         // 路由名称
-    pub value: Value,           // 按钮携带的完整JSON
+    pub event_id: String,          // 点击事件的唯一id
+    pub message_id: String,        // 卡片消息id
+    pub chat_id: String,           // 卡片所在群聊id
+    pub sender_open_id: String,    // 点击按钮的用户id
+    pub action: String,            // 路由名称
+    pub value: Value,              // 按钮携带的完整JSON
+    pub form_value: Option<Value>, // 按钮传递的表单数据
 }
 
 pub struct CardActionContext<'a> {

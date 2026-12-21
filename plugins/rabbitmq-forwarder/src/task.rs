@@ -1,37 +1,13 @@
 use async_trait::async_trait;
-use bot_core::feishu::client::FeishuClient;
 use bot_core::task::BackgroundTask;
-use bot_feedback_common::FeedbackMessageStore;
+use bot_rabbitmq::RabbitMqConfig;
 use tokio_util::sync::CancellationToken;
 
-use crate::config::RabbitMqConfig;
-use crate::relay::{self, RelayMode};
+use crate::relay::TextRelay;
 
-// 一个转发任务，后续交付给任务管理器统一处理
 pub(super) struct RabbitMqForwardTask {
-    config: RabbitMqConfig,
-    feishu_client: FeishuClient,
-    chat_id: String,
-    storage: FeedbackMessageStore,
-    mode: RelayMode,
-}
-
-impl RabbitMqForwardTask {
-    pub(super) fn new(
-        config: RabbitMqConfig,
-        feishu_client: FeishuClient,
-        chat_id: String,
-        storage: FeedbackMessageStore,
-        mode: RelayMode,
-    ) -> Self {
-        RabbitMqForwardTask {
-            config,
-            feishu_client,
-            chat_id,
-            storage,
-            mode,
-        }
-    }
+    pub rabbitmq_config: RabbitMqConfig,
+    pub handler: TextRelay,
 }
 
 #[async_trait]
@@ -41,13 +17,12 @@ impl BackgroundTask for RabbitMqForwardTask {
     }
 
     async fn run(mut self: Box<Self>, shutdown: CancellationToken) -> anyhow::Result<()> {
-        relay::run(
-            &self.config,
-            &mut self.feishu_client,
-            &self.chat_id,
+        bot_rabbitmq::run(
+            &self.rabbitmq_config.url,
+            &self.rabbitmq_config.queue,
+            "feishu_bot_relay",
+            &mut self.handler,
             &shutdown,
-            &self.storage,
-            &self.mode,
         )
         .await
     }

@@ -1,0 +1,26 @@
+{
+    "tag": "form",
+    "name": "feedback_reply_form",
+    "elements": [
+        {
+            "tag": "input",
+            "name": "reply_content",
+            "input_type": "multiline_text",
+            "rows": 4,
+            "placeholder": {
+                "tag": "plain_text",
+                "content": "请输入回复内容，支持 #快捷回复"
+            }
+        },
+        {
+            "tag": "button",
+            "name": "send_reply",
+            "type": "primary",
+            "form_action_type": "submit",
+            "text": {
+                "tag": "plain_text",
+                "content": "发送回复"
+            }
+        }
+    ]
+}

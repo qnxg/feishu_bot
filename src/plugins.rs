@@ -3,10 +3,9 @@ use std::sync::Arc;
 use anyhow::Context;
 use bot_core::plugin::{Plugin, PluginRegistrar};
 use bot_core::{command::CommandRegistry, interaction::CardActionRegistry, task::TaskRegistry};
-use bot_feedback_common::FeedbackMessageStore;
 use bot_plugin_basic::BasicPlugin;
 use bot_plugin_feedback_manager::{
-    FeedbackManagerPlugin, service::FeedbackService, storage::FeedbackStorage,
+    FeedbackManagerPlugin, FeedbackRelayConfig, service::FeedbackService, storage::FeedbackStorage,
 };
 use bot_plugin_rabbitmq_forwarder::RabbitMqForwarderPlugin;
 use bot_yqwork::YqworkClient;
@@ -24,14 +23,6 @@ pub async fn build_registry(
     let mut card_action_registry = CardActionRegistry::new();
     let mut task_registry = TaskRegistry::new();
 
-    // 反馈插件和反馈转发共享工作台 HTTP 客户端的连接池
-    let yqwork = if config.requires_yqwork() {
-        let yqwork_config = config.yqwork.as_ref().context("缺少工作台配置 [yqwork]")?;
-        Some(YqworkClient::new(yqwork_config.clone()).context("初始化工作台客户端失败")?)
-    } else {
-        None
-    };
-
     // 创建插件列表
     let mut plugins: Vec<Box<dyn Plugin>> = Vec::new();
 
@@ -39,35 +30,32 @@ pub async fn build_registry(
         plugins.push(Box::new(BasicPlugin));
     }
 
-    if config.plugins.feedback_manager.enabled {
-        let client = yqwork.clone().context("反馈插件缺少工作台客户端")?;
-
+    let feedback_config = &config.plugins.feedback_manager;
+    if feedback_config.enabled {
+        let yqwork_config = config.yqwork.as_ref().context("缺少工作台配置 [yqwork]")?;
+        let client = YqworkClient::new(yqwork_config.clone()).context("初始化工作台客户端失败")?;
         let storage = FeedbackStorage::new(pool.clone())
             .await
             .context("初始化反馈插件存储失败")?;
-
         let service = Arc::new(FeedbackService::new(client, storage));
-
-        plugins.push(Box::new(FeedbackManagerPlugin::new(service)));
+        let relay_config = feedback_config
+            .rabbitmq
+            .enabled
+            .then(|| FeedbackRelayConfig {
+                rabbitmq: feedback_config.rabbitmq.config.clone(),
+                feishu: config.feishu.clone(),
+                chat_id: config.bot.target_chat_id.clone(),
+            });
+        plugins.push(Box::new(FeedbackManagerPlugin::new(service, relay_config)));
     }
 
-    if config.plugins.rabbitmq_forwarder.enabled {
-        let rabbitmq_config = config
-            .rabbitmq
-            .as_ref()
-            .context("转发插件已启用，但缺少 RabbitMQ 配置")?;
-
-        let storage = FeedbackMessageStore::new(pool.clone())
-            .await
-            .context("初始化转发插件存储失败")?;
-
-        plugins.push(Box::new(RabbitMqForwarderPlugin::new(
-            rabbitmq_config.clone(),
-            config.feishu.clone(),
-            config.bot.target_chat_id.clone(),
-            storage,
-            yqwork,
-        )?));
+    let text_forwarder_config = &config.plugins.rabbitmq_forwarder;
+    if text_forwarder_config.enabled {
+        plugins.push(Box::new(RabbitMqForwarderPlugin {
+            rabbitmq_config: text_forwarder_config.rabbitmq.clone(),
+            feishu_config: config.feishu.clone(),
+            chat_id: config.bot.target_chat_id.clone(),
+        }));
     }
 
     // 创建注册器
@@ -90,6 +78,15 @@ pub async fn build_registry(
 mod tests {
     use super::*;
 
+    const FEEDBACK_ACTIONS: [&str; 6] = [
+        "feedback_list",
+        "feedback_detail",
+        "feedback_image",
+        "feedback_status_change",
+        "feedback_reply_open",
+        "feedback_reply_submit",
+    ];
+
     fn test_config() -> anyhow::Result<Config> {
         Ok(toml::from_str(
             r#"
@@ -104,10 +101,10 @@ path = ":memory:"
 base_url = "https://example.invalid"
 user_id = 0
 jwt_secret = "test-secret"
-[rabbitmq]
+[plugins.feedback_manager.rabbitmq]
+enabled = true
 url = "amqp://example.invalid"
 queue = "test"
-message_format = "feedback"
 [access.chats.test-chat]
 plugins = ["basic", "feedback_manager"]
 "#,
@@ -121,7 +118,7 @@ plugins = ["basic", "feedback_manager"]
         let (registry, card_registry, task_registry) = build_registry(&config, &pool).await?;
         let tasks = task_registry.into_tasks();
         assert_eq!(tasks.len(), 1);
-        assert_eq!(tasks[0].name(), "rabbitmq_forwarder.relay");
+        assert_eq!(tasks[0].name(), "feedback_manager.relay");
         let names = [
             "ping",
             "帮助",
@@ -151,8 +148,12 @@ plugins = ["basic", "feedback_manager"]
         );
         pool.close().await;
 
-        for name in ["feedback_list", "feedback_detail", "feedback_image"] {
-            assert!(card_registry.find(name).is_some(), "缺少卡片动作：{name}");
+        for name in FEEDBACK_ACTIONS {
+            assert_eq!(
+                card_registry.find(name).map(|entry| entry.plugin_id),
+                Some("feedback_manager"),
+                "卡片动作缺失或所属插件错误：{name}"
+            );
         }
         Ok(())
     }
@@ -165,7 +166,6 @@ plugins = ["basic", "feedback_manager"]
         config.plugins.feedback_manager.enabled = false;
         config.plugins.rabbitmq_forwarder.enabled = false;
         config.yqwork = None;
-        config.rabbitmq = None;
         let (commands, actions, task_registry) = build_registry(&config, &pool).await?;
         assert!(commands.find("ping").is_some());
         assert!(commands.find("help").is_some());
@@ -195,7 +195,7 @@ plugins = ["basic", "feedback_manager"]
                 .count(),
             2
         );
-        for name in ["feedback_list", "feedback_detail", "feedback_image"] {
+        for name in FEEDBACK_ACTIONS {
             assert!(
                 actions.find(name).is_none(),
                 "禁用反馈插件仍注册了动作：{name}"
@@ -213,10 +213,14 @@ plugins = ["basic", "feedback_manager"]
     }
 
     #[tokio::test]
-    async fn forwarding_without_feedback_manager_registers_only_relay_task() -> anyhow::Result<()> {
+    async fn text_only_needs_no_workbench_or_business_tables() -> anyhow::Result<()> {
         let pool = bot_core::database::open_database(":memory:").await?;
         let mut config = test_config()?;
         config.plugins.feedback_manager.enabled = false;
+        config.yqwork = None;
+        config.plugins.rabbitmq_forwarder.enabled = true;
+        config.plugins.rabbitmq_forwarder.rabbitmq =
+            config.plugins.feedback_manager.rabbitmq.config.clone();
         config.validate()?;
         let (commands, actions, task_registry) = build_registry(&config, &pool).await?;
         assert!(commands.find("查看").is_none());
@@ -230,7 +234,32 @@ plugins = ["basic", "feedback_manager"]
         )
         .fetch_all(&pool)
         .await?;
-        assert_eq!(tables, ["feedback_message"]);
+        assert!(tables.is_empty());
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn feedback_commands_without_queue_and_two_separate_consumers() -> anyhow::Result<()> {
+        let pool = bot_core::database::open_database(":memory:").await?;
+        let mut config = test_config()?;
+        config.plugins.feedback_manager.rabbitmq.enabled = false;
+        config.validate()?;
+        let (commands, _, tasks) = build_registry(&config, &pool).await?;
+        assert!(commands.find("查看").is_some());
+        assert!(tasks.into_tasks().is_empty());
+
+        config.plugins.feedback_manager.rabbitmq.enabled = true;
+        config.plugins.rabbitmq_forwarder.enabled = true;
+        config.plugins.rabbitmq_forwarder.rabbitmq.url = "amqp://example.invalid".into();
+        config.plugins.rabbitmq_forwarder.rabbitmq.queue = "text".into();
+        config.validate()?;
+        let (_, _, tasks) = build_registry(&config, &pool).await?;
+        let mut names: Vec<_> = tasks.into_tasks().iter().map(|task| task.name()).collect();
+        names.sort_unstable();
+        assert_eq!(
+            names,
+            ["feedback_manager.relay", "rabbitmq_forwarder.relay"]
+        );
         Ok(())
     }
 }

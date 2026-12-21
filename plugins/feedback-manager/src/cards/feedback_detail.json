@@ -10,8 +10,35 @@
   "body": {
     "elements": [
       {
-        "tag": "markdown",
-        "content": ""
+        "tag": "column_set",
+        "flex_mode": "none",
+        "horizontal_spacing": "small",
+        "columns": [
+          {
+            "tag": "column",
+            "width": "weighted",
+            "elements": [
+              {
+                "tag": "markdown",
+                "content": ""
+              }
+            ],
+            "weight": 1
+          },
+          {
+            "tag": "column",
+            "width": "auto",
+            "elements": [
+              {
+                "tag": "button",
+                "text": {
+                  "tag": "plain_text",
+                  "content": "刷新"
+                }
+              }
+            ]
+          }
+        ]
       },
       {
         "tag": "markdown",
@@ -25,11 +52,67 @@
         "content": ""
       },
       {
-        "tag": "button",
-        "text": {
-          "tag": "plain_text",
-          "content": "刷新"
-        }
+        "tag": "column_set",
+        "flex_mode": "none",
+        "horizontal_spacing": "extra_large",
+        "columns": [
+          {
+            "tag": "column",
+            "width": "weighted",
+            "weight": 1,
+            "horizontal_align": "center",
+            "elements": [
+              {
+                "tag": "button",
+                "type": "primary",
+                "text": {
+                  "tag": "plain_text",
+                  "content": "回复"
+                }
+              }
+            ]
+          },
+          {
+            "tag": "column",
+            "width": "weighted",
+            "weight": 1,
+            "horizontal_align": "center",
+            "elements": [
+              {
+                "tag": "button",
+                "text": {
+                  "tag": "plain_text",
+                  "content": "确认"
+                }
+              }
+            ]
+          },
+          {
+            "tag": "column",
+            "width": "weighted",
+            "weight": 1,
+            "horizontal_align": "center",
+            "elements": [
+              {
+                "tag": "button",
+                "text": {
+                  "tag": "plain_text",
+                  "content": "解决"
+                },
+                "confirm": {
+                  "title": {
+                    "tag": "plain_text",
+                    "content": "标记为已解决"
+                  },
+                  "text": {
+                    "tag": "plain_text",
+                    "content": "确定要关闭这条反馈吗？"
+                  }
+                }
+              }
+            ]
+          }
+        ]
       }
     ]
   },

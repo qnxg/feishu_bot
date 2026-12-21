@@ -1,8 +1,12 @@
+use crate::image::feedback_image_key;
 use bot_core::feishu::client::FeishuClient;
 use bot_yqwork::{FeedbackDetail, FeedbackPage, FeedbackReply, YqworkClient};
 use serde_json::Value;
 
-use crate::image::feedback_image_key;
+pub(crate) enum AlertLevel {
+    Warning,
+    Error,
+}
 
 const FEEDBACK_SUMMARY_LENGTH: usize = 64;
 
@@ -202,27 +206,88 @@ pub(crate) async fn load_feedback_detail_card(
     };
 
     Ok(FeedbackDetailLookup {
-        card: serde_json::json!({
-            "schema": "2.0",
-            "config": {"update_multi": true},
-            "header": {
-                "title": {"tag": "plain_text", "content": format!("反馈 #{feedback_id} · 查询失败")},
-                "template": "red"
-            },
-            "body": {"elements": [
-                {"tag": "markdown", "content": reason},
-                {
-                    "tag": "button",
-                    "text": {"tag": "plain_text", "content": "重试"},
-                    "behaviors": [{
-                        "type": "callback",
-                        "value": {"action": "feedback_detail", "feedback_id": feedback_id, "retry": true}
-                    }]
-                }
-            ]}
-        }),
+        card: feedback_lookup_warning_card(feedback_id, reason)?,
         feedback_id: None,
     })
+}
+
+pub(crate) fn alert_card(level: AlertLevel, title: &str, message: &str) -> anyhow::Result<Value> {
+    let template = match level {
+        AlertLevel::Warning => "yellow",
+        AlertLevel::Error => "red",
+    };
+
+    let mut card: Value = serde_json::from_str(include_str!("cards/alert.json"))?;
+
+    card["header"]["template"] = serde_json::json!(template);
+    card["header"]["title"]["content"] = serde_json::json!(title);
+    card["body"]["elements"][0]["content"] = serde_json::json!(message);
+
+    Ok(card)
+}
+
+pub(crate) fn feedback_failure_card(feedback_id: u32, reason: &str) -> anyhow::Result<Value> {
+    let mut card = alert_card(
+        AlertLevel::Error,
+        &format!("反馈 #{feedback_id} · 工作台查询失败"),
+        &format!("转发 RabbitMQ 反馈通知时，{reason}"),
+    )?;
+
+    let elements = card
+        .pointer_mut("/body/elements")
+        .and_then(Value::as_array_mut)
+        .ok_or_else(|| anyhow::anyhow!("警告卡模板缺少正文元素"))?;
+
+    elements.push(serde_json::json!({
+        "tag": "markdown",
+        "content": "可稍后点击「查看最新详情」重新查询。"
+    }));
+    elements.push(serde_json::json!({
+        "tag": "button",
+        "text": {"tag": "plain_text", "content": "查看最新详情"},
+        "behaviors": [{
+            "type": "callback",
+            "value": {"action": "feedback_detail", "feedback_id": feedback_id}
+        }]
+    }));
+    Ok(card)
+}
+
+pub(crate) fn feedback_lookup_warning_card(
+    feedback_id: u32,
+    reason: &str,
+) -> anyhow::Result<Value> {
+    let mut card = alert_card(
+        AlertLevel::Error,
+        &format!("反馈 #{feedback_id} · 查询失败"),
+        reason,
+    )?;
+
+    let elements = card
+        .pointer_mut("/body/elements")
+        .and_then(Value::as_array_mut)
+        .ok_or_else(|| anyhow::anyhow!("警告卡模板缺少正文元素"))?;
+
+    // 添加重试按钮
+    elements.push(serde_json::json!(
+        {
+            "tag": "button",
+            "text": {
+                "tag": "plain_text",
+                "content": "重试"
+            },
+            "behaviors": [{
+                "type": "callback",
+                "value": {
+                    "action": "feedback_detail",
+                    "feedback_id": feedback_id,
+                    "retry": true
+                }
+            }]
+        }
+    ));
+
+    Ok(card)
 }
 
 // 生成单条反馈卡片
@@ -269,7 +334,7 @@ pub async fn feedback_detail_card(
     if let Some(contact) = feedback.contact.as_deref() {
         info.push_str(&format!("\n联系方式：{contact}"));
     }
-    elements[0]["content"] = serde_json::json!(info);
+    elements[0]["columns"][0]["elements"][0]["content"] = serde_json::json!(info);
     let mut description = format!("**描述**\n{}", feedback.desc);
     if feedback.img_url.is_some() {
         description.push_str("\n\n (含有图片)");
@@ -296,7 +361,8 @@ pub async fn feedback_detail_card(
     elements[3]["content"] = serde_json::json!(reply_text);
 
     // 刷新反馈详情
-    elements[4]["behaviors"] = serde_json::json!([
+    let refresh = &mut elements[0]["columns"][1]["elements"][0];
+    refresh["behaviors"] = serde_json::json!([
         {
             "type": "callback",
             "value": {
@@ -305,6 +371,35 @@ pub async fn feedback_detail_card(
             }
         }
     ]);
+
+    let actions = &mut elements[4]["columns"];
+
+    // 回复按钮（注意这里的回调绑定的是feedback_reply_open）
+    let reply_button = &mut actions[0]["elements"][0];
+    reply_button["behaviors"] = serde_json::json!([{
+        "type": "callback",
+        "value": {
+            "action": "feedback_reply_open",
+            "feedback_id": feedback.id
+        }
+    }]);
+
+    // 确认和解决共用状态变更回调。
+    for (index, change, enabled) in [
+        (1, "确认", feedback.status == 0),
+        (2, "解决", matches!(feedback.status, 1 | 2)),
+    ] {
+        let button = &mut actions[index]["elements"][0];
+        button["disabled"] = serde_json::json!(!enabled);
+        button["behaviors"] = serde_json::json!([{
+            "type": "callback",
+            "value": {
+                "action": "feedback_status_change",
+                "change": change,
+                "feedback_id": feedback.id
+            }
+        }]);
+    }
 
     if let Some(key) = image_key {
         elements.insert(
@@ -328,6 +423,40 @@ pub async fn feedback_detail_card(
     }
 
     Ok(card)
+}
+
+// 将已有详情卡片底部的操作栏替换为回复表单
+pub(crate) fn show_feedback_reply_form(card: &mut Value, feedback_id: u32) -> anyhow::Result<()> {
+    // 获取操作栏，方便后续替换输入框
+    let actions = card
+        .pointer_mut("/body/elements")
+        .and_then(Value::as_array_mut)
+        .and_then(|elements| elements.last_mut())
+        .ok_or_else(|| anyhow::anyhow!("详情卡缺少操作栏"))?;
+
+    let mut reply_form: Value =
+        serde_json::from_str(include_str!("cards/feedback_reply_form.json"))?;
+
+    // 绑定按钮回调
+    let submit_button = &mut reply_form["elements"][1];
+    submit_button["behaviors"] = serde_json::json!([
+        {
+            "type": "callback",
+            "value": {
+                "action": "feedback_reply_submit",
+                "feedback_id": feedback_id
+            }
+        }
+    ]);
+
+    // 修改卡片最后一个元素为输入框
+    *actions = reply_form;
+
+    // 复用刷新按钮作为取消按钮的行为
+    let cancel_button = &mut card["body"]["elements"][0]["columns"][1]["elements"][0];
+    cancel_button["text"]["content"] = serde_json::json!("取消");
+
+    Ok(())
 }
 
 pub async fn load_feedback_list_card(
@@ -400,6 +529,20 @@ async fn load_feedback_page(
 mod tests {
     use super::*;
 
+    #[test]
+    fn alert_card_uses_level_color_and_has_no_buttons() -> anyhow::Result<()> {
+        for (level, color) in [(AlertLevel::Warning, "yellow"), (AlertLevel::Error, "red")] {
+            let card = alert_card(level, "标题", "正文")?;
+            assert_eq!(card["header"]["template"], color);
+            assert_eq!(card["header"]["title"]["content"], "标题");
+            assert_eq!(
+                card["body"]["elements"],
+                serde_json::json!([{"tag": "markdown", "content": "正文"}])
+            );
+        }
+        Ok(())
+    }
+
     #[tokio::test]
     async fn failed_detail_lookup_offers_retry_for_the_same_feedback() -> anyhow::Result<()> {
         // 使用无法解析的 URL，让请求在连接前失败。
@@ -430,21 +573,26 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn detail_card_keeps_refresh_without_an_image() -> anyhow::Result<()> {
+    async fn detail_card_layout_and_actions_without_an_image() -> anyhow::Result<()> {
         let mut client = FeishuClient::new(bot_core::config::FeishuConfig {
             app_id: "test-app".into(),
             app_secret: "test-secret".into(),
         })?;
 
         // 非法 URL 会在构建请求时失败，无需网络
-        for img_url in [None, Some("http://[")] {
+        for (status, img_url, confirm_disabled, resolve_disabled) in [
+            (0, None, false, true),
+            (1, None, true, false),
+            (2, None, true, false),
+            (3, Some("http://["), true, true),
+        ] {
             let feedback = serde_json::from_value(serde_json::json!({
                 "id": 42,
                 "desc": "反馈详情",
                 "imgUrl": img_url,
                 "createdAt": "2026-12-16T12:00:00",
                 "updatedAt": "2026-12-16T12:00:00",
-                "status": 0
+                "status": status
             }))?;
             let card = feedback_detail_card(&feedback, &[], &mut client).await?;
             let elements = card["body"]["elements"].as_array().unwrap();
@@ -455,11 +603,46 @@ mod tests {
                     .unwrap()
                     .contains("反馈详情")
             );
-            assert_eq!(elements[4]["text"]["content"], "刷新");
+            let info = &elements[0]["columns"];
+            assert!(
+                info[0]["elements"][0]["content"]
+                    .as_str()
+                    .unwrap()
+                    .contains("2026-12-16 12:00:00")
+            );
+            let refresh = &info[1]["elements"][0];
+            assert_eq!(refresh["text"]["content"], "刷新");
             assert_eq!(
-                elements[4]["behaviors"][0]["value"],
+                refresh["behaviors"][0]["value"],
                 serde_json::json!({"action": "feedback_detail", "feedback_id": 42})
             );
+
+            let actions = &elements[4]["columns"];
+            let reply = &actions[0]["elements"][0];
+            assert_eq!(reply["text"]["content"], "回复");
+            assert!(reply.get("disabled").is_none());
+            assert_eq!(reply["behaviors"][0]["type"], "callback");
+            assert_eq!(
+                reply["behaviors"][0]["value"],
+                serde_json::json!({
+                    "action": "feedback_reply_open",
+                    "feedback_id": 42
+                })
+            );
+            let confirm = &actions[1]["elements"][0];
+            let resolve = &actions[2]["elements"][0];
+            assert!(resolve["confirm"].is_object());
+            for (button, change, disabled) in [
+                (confirm, "确认", confirm_disabled),
+                (resolve, "解决", resolve_disabled),
+            ] {
+                assert_eq!(button["text"]["content"], change);
+                assert_eq!(button["disabled"], disabled);
+                assert_eq!(
+                    button["behaviors"][0]["value"],
+                    serde_json::json!({"action": "feedback_status_change", "feedback_id": 42, "change": change})
+                );
+            }
         }
         Ok(())
     }
