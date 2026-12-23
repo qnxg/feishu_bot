@@ -504,28 +504,14 @@ impl CommandHandler for FastReplyListCommand {
     }
 
     async fn handle(&self, ctx: &mut CommandContext<'_>, args: &str) -> anyhow::Result<()> {
-        let text = if !args.trim().is_empty() {
-            self.usage().to_string()
+        let content = if !args.trim().is_empty() {
+            MessageContent::Text {
+                text: self.usage().to_string(),
+            }
         } else {
             let replies = self.service.storage.list_fast_replies().await?;
-            if replies.is_empty() {
-                "当前没有任何快捷回复".to_string()
-            } else {
-                replies
-                    .iter()
-                    .map(|(id, content)| {
-                        // 按字符截取，保留完整中文编码
-                        let mut summary: String = content.chars().take(10).collect();
-                        if content.chars().count() > 10 {
-                            summary.push_str("...");
-                        }
-                        format!("#{id}\n{summary}")
-                    })
-                    .collect::<Vec<_>>()
-                    .join("\n\n")
-            }
+            MessageContent::Card(card::fast_reply_list_card(&replies, 1)?)
         };
-        let content = MessageContent::Text { text };
         ctx.feishu_client
             .reply_message(&ctx.message.message_id, &content)
             .await?;
@@ -549,14 +535,17 @@ impl CommandHandler for FastReplyDetailCommand {
     }
 
     async fn handle(&self, ctx: &mut CommandContext<'_>, args: &str) -> anyhow::Result<()> {
-        let text = match parse_fast_reply_id(args) {
+        let content = match parse_fast_reply_id(args) {
             Some(id) => match self.service.storage.find_fast_reply(id).await? {
-                Some(content) => format!("#{id}\n{content}"),
-                None => format!("未找到快捷回复 #{id}"),
+                Some(content) => MessageContent::Card(card::fast_reply_detail_card(id, &content)?),
+                None => MessageContent::Text {
+                    text: format!("未找到快捷回复 #{id}"),
+                },
             },
-            None => self.usage().to_string(),
+            None => MessageContent::Text {
+                text: self.usage().to_string(),
+            },
         };
-        let content = MessageContent::Text { text };
 
         ctx.feishu_client
             .reply_message(&ctx.message.message_id, &content)

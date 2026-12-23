@@ -78,13 +78,17 @@ pub async fn build_registry(
 mod tests {
     use super::*;
 
-    const FEEDBACK_ACTIONS: [&str; 6] = [
+    const FEEDBACK_ACTIONS: [&str; 10] = [
         "feedback_list",
         "feedback_detail",
         "feedback_image",
         "feedback_status_change",
         "feedback_reply_open",
         "feedback_reply_submit",
+        "fast_reply_list",
+        "fast_reply_detail",
+        "fast_reply_edit",
+        "fast_reply_save",
     ];
 
     fn test_config() -> anyhow::Result<Config> {

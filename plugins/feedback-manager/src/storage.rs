@@ -93,6 +93,16 @@ impl FeedbackStorage {
         Ok(())
     }
 
+    // 卡片只能修改已有记录，避免旧表单重新创建已删除的快捷回复。
+    pub(crate) async fn update_fast_reply(&self, id: &str, content: &str) -> anyhow::Result<bool> {
+        let result = sqlx::query("UPDATE fast_reply SET content = ? WHERE id = ?")
+            .bind(content)
+            .bind(id)
+            .execute(&self.pool)
+            .await?;
+        Ok(result.rows_affected() > 0)
+    }
+
     // 按id查询正文
     pub async fn find_fast_reply(&self, id: &str) -> anyhow::Result<Option<String>> {
         let content =

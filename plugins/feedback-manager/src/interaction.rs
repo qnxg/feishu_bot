@@ -1,3 +1,5 @@
+mod fast_reply;
+
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -111,6 +113,7 @@ pub fn register_card_actions(
         }),
     )?;
 
+    fast_reply::register(registry, plugin_id, &service.storage)?;
     registry.register(plugin_id, Box::new(FeedbackStatusChangeAction { service }))?;
 
     Ok(())

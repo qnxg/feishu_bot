@@ -1,0 +1,53 @@
+{
+  "schema": "2.0",
+  "config": { "update_multi": true },
+  "header": {
+    "title": { "tag": "plain_text", "content": "" },
+    "template": "blue"
+  },
+  "body": {
+    "elements": [
+      {
+        "tag": "form",
+        "name": "fast_reply_edit_form",
+        "elements": [
+          {
+            "tag": "input",
+            "name": "content",
+            "input_type": "multiline_text",
+            "rows": 6,
+            "default_value": ""
+          },
+          {
+            "tag": "column_set",
+            "flex_mode": "none",
+            "horizontal_spacing": "extra_large",
+            "columns": [
+              {
+                "tag": "column",
+                "width": "auto",
+                "elements": [{
+                  "tag": "button",
+                  "name": "save_fast_reply",
+                  "type": "primary",
+                  "form_action_type": "submit",
+                  "text": { "tag": "plain_text", "content": "保存修改" }
+                }]
+              },
+              {
+                "tag": "column",
+                "width": "auto",
+                "elements": [{
+                  "tag": "button",
+                  "name": "cancel_fast_reply",
+                  "form_action_type": "submit",
+                  "text": { "tag": "plain_text", "content": "取消" }
+                }]
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}
