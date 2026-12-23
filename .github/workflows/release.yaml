@@ -7,6 +7,8 @@ on:
 
 permissions:
   contents: read
+  actions: read
+  checks: read
 
 jobs:
   release:
@@ -14,8 +16,22 @@ jobs:
     timeout-minutes: 30
 
     steps:
+      - name: Verify CI
+        timeout-minutes: 15
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          id=$(gh run list -w ci.yaml --commit "$GITHUB_SHA" --json databaseId,event \
+            --jq '[.[] | select(.event == "push" or .event == "workflow_dispatch")][0].databaseId // empty')
+          [[ -n "$id" ]] || { echo "::error::未找到当前提交的 CI"; exit 1; }
+          gh run watch "$id" --interval 15 --compact > /dev/null
+          [[ $(gh run view "$id" --json conclusion --jq .conclusion) == success ]]
+
       - name: Checkout repository
         uses: actions/checkout@v6
+        with:
+          ref: ${{ github.sha }}
 
       - name: Install build tools
         run: |
@@ -27,18 +43,8 @@ jobs:
         with:
           toolchain: stable
           target: x86_64-unknown-linux-musl
-          components: rustfmt
           cache-all-crates: "true"
           rustflags: ""
-
-      - name: Check formatting
-        run: cargo fmt --all -- --check
-
-      - name: Check compilation
-        run: cargo check --workspace --all-targets --locked
-
-      - name: Run tests
-        run: cargo test --workspace --locked
 
       - name: Build release binaries
         run: |
